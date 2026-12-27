@@ -5,13 +5,15 @@ import type { ViewSpec } from '../../api/manifest.ts'
 import { shortcutOf } from '../../api/keys.ts'
 import { applyOps, noteOn, parseDrawerCall, type UiEvent, type UiNode } from '../../api/ui.ts'
 import { DRAG_TOKEN_MS, DRAG_TOKENS_PER_PLUGIN, dragTokenOf, FrameInbox, frameAsks, OpenCredit, OpenHold } from '../../api/ui-limits.ts'
-import { type Image, imagesOf } from '../../frontend/editor/image.ts'
+import { markedImages, type NoteImage } from '../../frontend/editor/image.ts'
 import { markdownLinkAt, noteParser, type Task, taskAt } from '../../frontend/editor/markdown.ts'
+import { holdsCaret } from '../../frontend/editor/spans.ts'
 import { rowsOf, showsMarkdown, type Table, tablesOf } from '../../frontend/editor/table.ts'
 import { Editor } from '../editor.ts'
 import type { EnterKey } from '../../frontend/editor/row-enter.ts'
 import type { Theme } from '../frame.ts'
 import type { Transport } from '../transport.ts'
+import type { FakeFrame } from './fake-frame.ts'
 import { holds } from './gate.ts'
 import { FakeInputs, focusIn } from './inputs.ts'
 
@@ -25,7 +27,8 @@ import { FakeInputs, focusIn } from './inputs.ts'
 // command goes only when the plugin bound a key to it, with the note, its version and the selection only when it reads
 // the note. A change the test types goes to a plugin that reads the note as CodeMirror's change list and moves its link,
 // task, table and image marks as hetu's drawer does. A task mark draws a box where the same parse finds a task's, which the test
-// clicks, and a table mark a table where it finds one the human's caret is not in, which the test places, clicks and types.
+// clicks, and a table mark a table where it finds one the human's caret is not in, which the test places, clicks and types, and an
+// image mark a picture the same way.
 // A link click goes as hetu's drawer sends it, to the plugin while it reads the note and
 // holds ui.decoration. A view the manifest draws in a frame takes the worker's posts once the test mounts its frame,
 // which posts to the worker as the frame's script would and keeps what the worker posted. Its open is the human's only
@@ -44,32 +47,6 @@ type Selection = { anchor: number, head: number }[]
 type Drawn = { from: number, to: number, stamp: number }
 // human: the human opened it, so ui.read reaches it. caret: where the human's is, which hetu's drawer starts at the note's
 type Note = { path: string, text: Text, version: number, drawn: Drawn, human: boolean, caret: number, selection?: { anchor: number, head: number } }
-
-// A view's frame as a test plays it. post sends data as @hetu/sdk/frame does, false when hetu's drawer would drop it.
-// received is what the worker posted, oldest first, as the frame reads it. theme and onTheme are the theme as the
-// frame's SDK reads it, the one changeTheme last set
-export type FakeFrame = {
-  post(data: unknown): boolean
-  readonly received: readonly unknown[]
-  theme(): Theme
-  onTheme(handler: (theme: Theme) => void): void
-  // The human pressed in the frame, or pressed Enter in it, so one open from the plugin's frames within
-  // OPEN_GRACE_MS is theirs. The frame holds focus from then until a press anywhere else
-  pressed(): void
-  // Enter went down with focus where it is: a press as pressed is when this frame holds focus from a press, else
-  // nothing, as hetu's drawer counts Enter only in the frame it let focus into. False when it counted nothing
-  keyed(): boolean
-  // The human let go of the press, which counts it from then, as for a long press
-  released(): void
-  // The frame's open as @hetu/sdk/frame's: the human's after pressed, or on a pressed, keyed or released within
-  // OPEN_HOLD_MS after it, else the plugin's own in the background once that ran out. The wait runs on setTimeout, and a
-  // Date moved past it ends it at the next press, release or open. Answers the note's instance, null while the open
-  // waits or when nothing opened
-  open(path: string): string | null
-  // A token for dragging the note out of the frame as @hetu/sdk/frame's dragToken, null when the plugin's luoshu.read
-  // doesn't reach it
-  dragToken(path: string): string | null
-}
 
 // The one plugin the fake drawer serves, as the press credit names it
 const SELF = 'plugin'
@@ -549,13 +526,23 @@ export class FakeDrawer {
     return true
   }
 
-  // The file of each picture the plugin's image marks are over, read from the note's text as hetu reads it, once each in
-  // the order of the text: only one its luoshu.read reaches, as hetu asks before it loads one. hetu draws none yet. Whether
-  // the file is there or is a picture and where the caret is aren't modelled
-  images(instance: string): Image[] {
+  // The pictures the plugin's image marks draw, as hetu's drawer draws them: each file read from the note's text, once each
+  // in the order of the text, only one its luoshu.read reaches. Those the human's caret is in or at show their Markdown.
+  // Whether the file is there and is a picture isn't modelled, and hetu shows the text of one that isn't
+  images(instance: string): NoteImage[] {
     const { note, marks } = this.drawnFrom(instance)
-    return imagesOf(marks, note.text, noteParser.parse(note.text.toString()), note.path)
-      .filter(({ path }) => holds(this.granted, { capability: 'luoshu.read', scope: { paths: [path] } }))
+    return markedImages(new Map([[SELF, marks]]), note.text, noteParser.parse(note.text.toString()), note.path)
+      .filter(image => holds(this.granted, { capability: 'luoshu.read', scope: { paths: [image.path] } }) && !holdsCaret(image, EditorSelection.single(note.caret)))
+      .map(({ from, to, path, alt }) => ({ from, to, path, alt }))
+  }
+
+  // The human clicked the picture drawn from there, which puts the caret at its words and is a press elsewhere for the
+  // frames and links. False when none is drawn there
+  clickImage(instance: string, from: number): boolean {
+    if (!this.images(instance).some(image => image.from === from)) return false
+    this.pressedElsewhere()
+    this.placeCaret(instance, from + 2)
+    return true
   }
 
   // The human's caret at a place, by a click or a key. Typing puts it after what was typed

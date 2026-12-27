@@ -37,6 +37,8 @@ export const loaded: Promise<FakeCore> = fetch('/plugins/manifests.json').then(a
     { manifest: handManifest, real: false },
   ]
   const core = new FakeCore(state, infos)
+  // Another site than the page's, so the browser gives it a process of its own
+  core.frameUrl = plugin => `http://localhost:${location.port}/pane.html?plugin=${plugin}`
   core.onUnmodelled = (caller, action) => unmodelled(`${caller}: ${action}`)
   return core
 })

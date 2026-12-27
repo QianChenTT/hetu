@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Arrangement, leavesOf, type Node } from '../frontend/editor/layout/grid/index.ts'
+import { type Arrangement, EDITOR, type Key, leavesOf, type Node } from '../frontend/editor/layout/grid/index.ts'
 import { dividerId } from '../frontend/editor/layout/grid-page/divide.ts'
 import { readArrangement } from '../frontend/editor/layout/grid-page/arranged.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
@@ -51,6 +51,41 @@ function start(next: () => number): Arrangement | null {
   return stored(beside.length > 1 ? row(...beside) : beside[0]!)
 }
 
+type Page = ReturnType<typeof pageOf>
+
+// A window or a tab picked up and let go: onto a side or the middle of a window, among its tabs, at the room's border, by the
+// arrows or called off. Answers what it did, in words
+function carry(page: Page, next: () => number, one: <T>(from: readonly T[]) => T): string {
+  const { grid } = page
+  const { arrangement, fitted, heads, room } = grid.snapshot()
+  const shown = [...fitted.windows.keys(), ...fitted.strips.keys()]
+  const view = one(leavesOf(arrangement.root).filter(key => !fitted.queued.includes(key)))
+  const [whole, target] = [next() < 0.4, one(shown)]
+  const box = page.size(target)!
+  const across = one([0.02, 0.1, 0.5, 0.9, 0.98])
+  const way = one(['window', 'window', 'tabs', 'border', 'keys'] as const)
+  if (next() < 0.2) grid.arrange(true)
+  if (way === 'keys') {
+    grid.carryFrom(view, whole, null)
+    for (let i = 0; i < 6; i++) grid.steer(one(['left', 'right', 'up', 'down'] as const), next() < 0.3)
+  } else {
+    const from = page.size(grid.tabsWith(view).find(key => shown.includes(key)) ?? EDITOR)!
+    grid.carryFrom(view, whole, { x: from.x + 10, y: from.y + 10 })
+    const tab = heads.get(target)?.tabs.at(-1)
+    grid.carryTo(way === 'border' ? { x: room.width / 2, y: room.height - 2 }
+      : way === 'tabs' ? { x: box.x + (tab === undefined ? 5 : tab.x + tab.width * across), y: box.y + 8 }
+        : { x: box.x + box.width * across, y: box.y + box.height * one([0.1, 0.5, 0.95]) })
+  }
+  const ends = next()
+  // Sometimes left in the hand, for whatever comes next to end
+  if (ends < 0.8) grid.carryEnd()
+  else if (ends < 0.9) grid.callOff()
+  return `carry ${view}${whole ? ' whole' : ''} ${way} ${target} ${ends < 0.8 ? 'dropped' : ends < 0.9 ? 'called off' : 'held'}`
+}
+
+// Every view that stood or waited before a drop does after it
+const everyView = ({ root, shelf }: Arrangement): Key[] => [...leavesOf(root), ...shelf.map(each => each.key)].sort()
+
 function walk(seed: number, steps: number): void {
   const next = numbers(seed)
   const one = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!
@@ -59,13 +94,18 @@ function walk(seed: number, steps: number): void {
   const done: string[] = []
   for (let step = 0; step < steps; step++) {
     const { key } = one(views)
-    const act = one(['show', 'show', 'putAway', 'pick', 'keep', 'keep', 'arrive', 'close', 'resize', 'resize', 'fold', 'fold', 'drag', 'drag', 'step', 'step', 'undo', 'undo'])
+    const act = one(['show', 'show', 'putAway', 'pick', 'keep', 'keep', 'arrive', 'close', 'resize', 'resize', 'fold', 'fold', 'drag', 'drag', 'step', 'step', 'undo', 'undo', 'carry', 'carry', 'carry', 'carry'])
     const { fitted } = page.grid.snapshot()
     const sized = fitted.dividers.filter(each => !each.still)
     const divider = sized.length === 0 ? null : one(sized)
     const by = Math.round((next() - 0.5) * 900)
-    done.push(['resize', 'undo'].includes(act) ? act : ['fold', 'drag', 'step'].includes(act) ? `${act} ${divider === null ? 'none' : dividerId(divider)} ${by}` : `${act} ${key}`)
+    if (act !== 'carry') done.push(['resize', 'undo'].includes(act) ? act : ['fold', 'drag', 'step'].includes(act) ? `${act} ${divider === null ? 'none' : dividerId(divider)} ${by}` : `${act} ${key}`)
     if (act === 'undo') page.grid.undo()
+    else if (act === 'carry') {
+      const before = everyView(page.grid.snapshot().arrangement)
+      done.push(carry(page, next, one))
+      expect(everyView(page.grid.snapshot().arrangement), `seed ${seed}: ${done.join(', ')}`).toEqual(before)
+    }
     else if (act === 'fold') {
       // A press on a strip or Enter on a divider
       const strips = [...fitted.strips.keys()]

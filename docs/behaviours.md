@@ -108,6 +108,8 @@ No tier 0 test sets, reads or clears a lock, none is planned
 | turns a box on a plain click, told to the worker as a change of one character, and on no click with Ctrl or Cmd | case | — | case |
 | draws a table only for a table mark on exactly a table of the parse, its cells from the text, refusing no other | case | — | case |
 | shows a table's Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker | case | — | case |
+| draws a picture only for an image mark on exactly an image of the parse whose file the plugin reads, refusing no other | case | — | case |
+| shows a picture's Markdown on a plain click until the caret leaves it, the note unchanged and nothing told to the worker | case | — | case |
 | opens a view by its shortcut with focus in its input, on the view until that is drawn, and closes it at Escape back to the note with its tree kept | case | — | case |
 | moves no focus to the note when the plugin closes the view itself, and opens it anew at the shortcut | case | — | case |
 | opens the note on the row an input names as the human's at Enter, focus in the note and submit told | case | — | case |

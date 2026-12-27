@@ -1,5 +1,4 @@
-import { type Arrangement, type Dropped, EDITOR, fit, inOrder, joinIn, type Key, placed, regrow, showView, tabsOf, windowsOf } from '../grid/index.ts'
-import { MAX_WINDOWS } from './arranged.ts'
+import { type Arrangement, type Dropped, EDITOR, fit, inOrder, joinIn, type Key, MAX_WINDOWS, placed, regrow, showView, tabsOf, windowsOf } from '../grid/index.ts'
 import type { Stand, ViewInfo } from './shapes.ts'
 
 // How views come in by themselves, which takes no shown view's place, ranks as no use and leaves the note its reading size

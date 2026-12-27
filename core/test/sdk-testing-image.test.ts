@@ -24,7 +24,13 @@ async function started(capabilities: object[] = decorates) {
       given = ctx
     },
   }))
-  return { drawer, ctx: given as unknown as PluginContext }
+  // The human's caret off every picture, as a new note's is at its start
+  const openNote = (path: string, text: string) => {
+    const instance = drawer.openNote(path, text)
+    drawer.placeCaret(instance, text.length)
+    return instance
+  }
+  return { drawer, openNote, ctx: given as unknown as PluginContext }
 }
 
 const text = '![](x.png) ![](../y.png) ![](../../z.png) ![](https://a.b/x.png) end'
@@ -32,43 +38,61 @@ const spans = [...text.matchAll(/!\[\]\([^)]*\)/g)].map(match => image(match.ind
 
 describe("the fake drawer's pictures", () => {
   it('name the file each image mark\'s text names, once each in order, none outside the notes folder or on the web', async () => {
-    const { drawer, ctx } = await started()
-    const instance = drawer.openNote('notes/a.md', text)
+    const { drawer, openNote, ctx } = await started()
+    const instance = openNote('notes/a.md', text)
     await ctx.editor.decorate(instance, 0, 's', [...spans].reverse())
     await ctx.editor.decorate(instance, 0, 't', [...spans, image(0, 9), image(1, 10), image(0, text.length), image(0, 900)])
-    expect(drawer.images(instance)).toEqual([{ from: 0, to: 10, path: 'notes/x.png' }, { from: 11, to: 24, path: 'y.png' }])
+    expect(drawer.images(instance)).toEqual([{ from: 0, to: 10, path: 'notes/x.png', alt: '' }, { from: 11, to: 24, path: 'y.png', alt: '' }])
   })
 
   it('are none without a mark, and only those the plugin\'s own luoshu.read reaches', async () => {
-    const { drawer, ctx } = await started([reads('notes/**'), { type: 'ui.decoration' }])
-    const instance = drawer.openNote('notes/a.md', text)
+    const { drawer, openNote, ctx } = await started([reads('notes/**'), { type: 'ui.decoration' }])
+    const instance = openNote('notes/a.md', text)
     expect(drawer.images(instance)).toEqual([])
     await ctx.editor.decorate(instance, 0, 's', spans)
     expect(drawer.images(instance).map(each => each.path)).toEqual(['notes/x.png'])
     const readsNoFile = await started([{ type: 'ui.read', paths: ['**'] }, { type: 'ui.decoration' }])
-    const open = readsNoFile.drawer.openNote('notes/a.md', text)
+    const open = readsNoFile.openNote('notes/a.md', text)
     await readsNoFile.ctx.editor.decorate(open, 0, 's', spans)
     expect(readsNoFile.drawer.images(open)).toEqual([])
   })
 
   it('refuse a mark that names a path, the whole call with it', async () => {
-    const { drawer, ctx } = await started()
-    const instance = drawer.openNote('notes/a.md', text)
-    await expect(ctx.editor.decorate(instance, 0, 's', [image(0, 10), { ...image(11, 24), path: 'secret.png' } as never])).rejects.toMatchObject({ code: 'invalid' })
+    const { drawer, openNote, ctx } = await started()
+    const instance = openNote('notes/a.md', text)
+    await expect(ctx.editor.decorate(instance, 0, 's', [image(0, 10), { ...image(11, 24), path: 'secret.png', alt: '' } as never])).rejects.toMatchObject({ code: 'invalid' })
     expect(drawer.images(instance)).toEqual([])
   })
 
   it('follow the text as it changes, by the human or the plugin', async () => {
-    const { drawer, ctx } = await started([...decorates, { type: 'ui.edit', paths: ['**'] }])
-    const instance = drawer.openNote('notes/a.md', text)
+    const { drawer, openNote, ctx } = await started([...decorates, { type: 'ui.edit', paths: ['**'] }])
+    const instance = openNote('notes/a.md', text)
     await ctx.editor.decorate(instance, 0, 's', [spans[0]!])
-    drawer.type(instance, { from: 0, insert: 'ab ' })
-    expect(drawer.images(instance)).toEqual([{ from: 3, to: 13, path: 'notes/x.png' }])
-    drawer.type(instance, { from: 7, insert: 'q' })
-    expect(drawer.images(instance)).toEqual([{ from: 3, to: 14, path: 'notes/qx.png' }])
+    const type = (change: { from: number, to?: number, insert?: string }) => {
+      drawer.type(instance, change)
+      drawer.placeCaret(instance, 0)
+    }
+    type({ from: 0, insert: 'ab ' })
+    expect(drawer.images(instance)).toEqual([{ from: 3, to: 13, path: 'notes/x.png', alt: '' }])
+    type({ from: 7, insert: 'q' })
+    expect(drawer.images(instance)).toEqual([{ from: 3, to: 14, path: 'notes/qx.png', alt: '' }])
     await ctx.editor.edit(instance, 2, [[1], text.length + 3])
-    expect(drawer.images(instance)).toEqual([{ from: 2, to: 13, path: 'notes/qx.png' }])
-    drawer.type(instance, { from: 2, to: 3 })
+    expect(drawer.images(instance)).toEqual([{ from: 2, to: 13, path: 'notes/qx.png', alt: '' }])
+    type({ from: 2, to: 3 })
     expect(drawer.images(instance)).toEqual([])
+  })
+
+  it('show their Markdown with the caret in them or at an edge, as a click puts it', async () => {
+    const { drawer, openNote, ctx } = await started()
+    const instance = openNote('notes/a.md', text)
+    await ctx.editor.decorate(instance, 0, 's', spans)
+    const drawn = () => drawer.images(instance).map(each => each.path)
+    for (const [at, left] of [[0, ['y.png']], [5, ['y.png']], [10, ['y.png']], [11, ['notes/x.png']], [24, ['notes/x.png']], [25, ['notes/x.png', 'y.png']]] as const) {
+      drawer.placeCaret(instance, at)
+      expect(drawn(), String(at)).toEqual(left)
+    }
+    expect([drawer.clickImage(instance, 11), drawn()]).toEqual([true, ['notes/x.png']])
+    // The one shown as text and one never drawn are no picture to click
+    expect([drawer.clickImage(instance, 11), drawer.clickImage(instance, spans[2]!.from)]).toEqual([false, false])
   })
 })
