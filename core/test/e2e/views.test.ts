@@ -7,7 +7,7 @@ import { defaultSwitches, StateStore } from '../../backend/boot/state.ts'
 import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { DRAWN } from '../waits.ts'
-import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab, slowReads, heldWrites } from './helpers.ts'
+import { cleanup, editorPage, launch, logged, temp, tick, until, workersPage, openByHand, writeOpener, resize, noteTab, pickTab, slowReads, heldWrites, toMain } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -104,19 +104,6 @@ const viewer: Capability[] = [{ type: 'ui.view' }]
 const shown = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
 // The fixture's buttons on screen
 const pressed = (editor: Page) => editor.locator('#editors .hetu-surface:not([hidden]) .hetu-button', { hasText: 'Press ' })
-
-// Drags a view's title over the note, so main shows the view
-async function toMain(editor: Page, title: string): Promise<void> {
-  const from = (await editor.locator('#editors .hetu-title', { hasText: title }).boundingBox())!
-  const over = (await shown(editor).boundingBox())!
-  await editor.mouse.move(from.x + 10, from.y + from.height / 2)
-  await editor.mouse.down()
-  await editor.mouse.move(over.x + over.width / 2, over.y + 40, { steps: 8 })
-  await until(async () => editor.locator('#drop-mark').isVisible())
-  await editor.mouse.move(over.x + over.width / 2, over.y + 60, { steps: 2 })
-  await editor.mouse.up()
-  await until(async () => (await editor.locator('.editor:not([hidden])').count()) === 0)
-}
 
 describe("hetu's layout", () => {
   it("draws the editor and a plugin's view, titled under the plugin's name", async () => {
