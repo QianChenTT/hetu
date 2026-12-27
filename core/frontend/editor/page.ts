@@ -525,9 +525,9 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
 
   // ---- the core keys, taken before CodeMirror, any view or any binding
 
-  // The columns have no Arrange. It is taken all the same, so \ lands nowhere, and does nothing
+  // Arrange is the grid's. With the columns drawn it is taken all the same, so \ lands nowhere, and does nothing
   const coreKeys: Record<CoreKey, () => void> = {
-    raw: () => store.toggle('raw'), save: () => void save(), quit: () => void quit(), arrange: () => {},
+    raw: () => store.toggle('raw'), save: () => void save(), quit: () => void quit(), arrange: () => grid?.arrange(),
   }
 
   window.addEventListener('keydown', event => {
