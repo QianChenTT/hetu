@@ -7,7 +7,8 @@ import type { Spot } from './hidden-text.ts'
 // they are with no caret in it or at its edge
 export const drawnPictures = Facet.define<(state: EditorState) => readonly Spot[]>()
 
-const picturesOver = (state: EditorState, { from, to }: Spot): Spot[] =>
+// Those that reach into the span, for a span of one place those it is strictly inside
+export const picturesOver = (state: EditorState, { from, to }: Spot): Spot[] =>
   state.facet(drawnPictures).flatMap(read => read(state)).filter(one => one.from < to && one.to > from)
 
 // What a key deletes from at to other, a picture drawn right there whole. A character that reaches into one from beside it, as

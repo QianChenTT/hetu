@@ -2,6 +2,7 @@ import { cursorMatchingBracket, cursorSyntaxLeft, cursorSyntaxRight } from '@cod
 import { EditorSelection, findClusterBreak, type Line, type SelectionRange, type Transaction } from '@codemirror/state'
 import { type Command, type DecorationSet, Direction, type EditorView, type Rect } from '@codemirror/view'
 import { near, spotAt } from './hidden-text.ts'
+import { picturesOver } from './picture-deletes.ts'
 
 // CodeMirror's own steps from a place, as it makes them with no text hidden. hidden-rules.ts says where the caret goes then
 
@@ -54,8 +55,8 @@ function onOneRow(a: Rect, b: Rect): boolean {
 }
 
 // The place where the row drawn at the caret starts or ends, found a character at a time, or the line's when the caret isn't on
-// the page. Hidden text is drawn on no row and is passed. A widget is taken whole or not at all: CodeMirror puts an empty image
-// before it, which can stay at the end of the row above when the widget itself wraps
+// the page. Hidden text is drawn on no row and is passed. A widget or a drawn picture is taken whole or not at all: CodeMirror
+// puts an empty image before it, which can stay at the end of the row above when what follows wraps
 function rowEndByCharacter(view: EditorView, sets: readonly DecorationSet[], line: Line, { head, assoc }: SelectionRange, forward: boolean): number {
   const edge = forward ? line.to : line.from
   const row = view.coordsAtPos(head, head === line.to || (assoc < 0 && head > line.from) ? -1 : 1)
@@ -66,8 +67,8 @@ function rowEndByCharacter(view: EditorView, sets: readonly DecorationSet[], lin
     if (next !== null && !onOneRow(next, row)) break
     end = line.from + findClusterBreak(line.text, end - line.from, forward)
   }
-  for (const { widget, from, to } of near(sets, end, end)) {
-    if (widget && from < end && to > end) end = forward ? Math.max(from, head) : Math.min(to, head)
+  for (const { from, to } of [...near(sets, end, end).filter(({ widget }) => widget), ...picturesOver(view.state, { from: end, to: end })]) {
+    if (from < end && to > end) end = forward ? Math.max(from, head) : Math.min(to, head)
   }
   return end
 }
