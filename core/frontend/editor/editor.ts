@@ -1,13 +1,13 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
-  Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
+  Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, RangeSet, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
-import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
+import { type BlockWrapper, Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
 import { hiddenRules, hiddenText, placeCaret, selectAll } from './hidden-rules.ts'
-import { bareLine, drawnOf } from './hidden-text.ts'
+import { bareLine, drawnOf, hiddenRuns, runsDrawn } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './lay.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
@@ -56,9 +56,10 @@ const fromPlugin = Annotation.define<string>()
 // A plugin's edit whose marks the next frame draws on the text it leaves
 const drawnLater = Annotation.define<true>()
 
-// hidden is every hidden range and widget, for the rules, and shown what CodeMirror draws of them
-type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, tables: DecorationSet }
-const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, tables: Decoration.none }
+// hidden is every hidden range and widget, for the rules, shown what CodeMirror draws of them and runs the
+// long runs of lines hidden whole
+type Drawn = { marks: DecorationSet, hidden: DecorationSet, shown: DecorationSet, runs: RangeSet<BlockWrapper>, tables: DecorationSet }
+const none: Drawn = { marks: Decoration.none, hidden: Decoration.none, shown: Decoration.none, runs: RangeSet.empty, tables: Decoration.none }
 
 // The plugins' marks by owner and then by set, mapped through each change
 type Owned = ReadonlyMap<string, ReadonlyMap<string, readonly Mark[]>>
@@ -124,8 +125,8 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
       moved = true
     }
     if (tr.annotation(drawnLater) === true) {
-      const { marks, shown: hides, tables } = value.drawn
-      return { ...value, owned, shown, typed: onTypedLine(value.typed, tr), drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), tables: tables.map(tr.changes) }, owed: true }
+      const { marks, shown: hides, runs, tables } = value.drawn
+      return { ...value, owned, shown, typed: onTypedLine(value.typed, tr), drawn: { marks: marks.map(tr.changes), hidden: Decoration.none, shown: hides.map(tr.changes), runs: runs.map(tr.changes), tables: tables.map(tr.changes) }, owed: true }
     }
     for (const effect of tr.effects) {
       if (effect.is(setMarks)) {
@@ -178,13 +179,14 @@ export const pluginMarks = StateField.define<{ owned: Owned, typed: boolean, sho
     if (all.length === 0) return { owned, typed, shown, parsed, drawnTables, drawn: none, owed: false }
     const { marks, hidden } = drawMarks(all, tr.newDoc, tree)
     const left = typed ? bareLine(hidden, tr.newDoc.lineAt(tr.newSelection.main.head)) : hidden
-    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, shown: drawnOf(left), tables: drawTables(drawnTables) }, owed: false }
+    return { owned, typed, shown, parsed, drawnTables, drawn: { marks, hidden: left, shown: drawnOf(left), runs: hiddenRuns(left, tr.newDoc), tables: drawTables(drawnTables) }, owed: false }
   },
   // The drawer's rules for hidden text read the hidden ranges, so no plugin's are atomic
   provide: field => [
     hiddenText.of(view => view.state.field(field).drawn.hidden),
     EditorView.decorations.from(field, value => value.drawn.marks),
     EditorView.decorations.from(field, value => value.drawn.shown),
+    EditorView.blockWrappers.of(view => runsDrawn(view.state.field(field).drawn.runs, view.viewport)),
     EditorView.decorations.from(field, value => value.drawn.tables),
   ],
 })

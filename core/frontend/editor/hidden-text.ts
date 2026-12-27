@@ -1,5 +1,5 @@
 import { type Line, type Range, RangeSet, type Text } from '@codemirror/state'
-import { Decoration, type DecorationSet } from '@codemirror/view'
+import { BlockWrapper, Decoration, type DecorationSet } from '@codemirror/view'
 
 // The text plugins hide and their widgets, as the rules read them and as CodeMirror draws them. CodeMirror keeps ranges that
 // overlap in layers and draws them as elements one inside the other, going through both by recursion. A plugin's marks may
@@ -218,6 +218,46 @@ export function drawnOf(set: DecorationSet): DecorationSet {
     if (at < to) hide(at, to)
   }
   return Decoration.set(out, true)
+}
+
+// How many lines hidden whole one by one are drawn in an element of their own
+const RUN = 100
+const together = BlockWrapper.create({ tagName: 'div' })
+
+// Each hundred of lines hidden whole in a row with no widget the human sees on them, to be drawn in one plain element. For a
+// selection that ends beside text not shown Chromium looks for the nearest shown, and past thousands of such lines in one
+// element that takes seconds, as its time grows with the square of their number (Chromium 159). An element with no height it
+// passes at once. By the hundred, since with one element round 10,000 a scroll drew a quarter more lines again. Fewer in a
+// row, as hetu's own plugins leave in nearly every note, are drawn as any line (EP-19.63)
+export function hiddenRuns(set: DecorationSet, doc: Text): RangeSet<BlockWrapper> {
+  const { stretches, widgetAt } = indexOf(set)
+  if (stretches.length < RUN) return RangeSet.empty
+  const runs: Range<BlockWrapper>[] = []
+  let from = 0
+  let next = -1
+  let lines = 0
+  for (const stretch of stretches) {
+    const whole = doc.lineAt(stretch.from).from === stretch.from && doc.lineAt(stretch.to).to === stretch.to
+    if (!whole || widgetAt(stretch, seenOn(stretch.from))) continue
+    if (stretch.from !== next) lines = 0
+    if (lines === 0) from = stretch.from
+    next = stretch.to + 1
+    if (++lines < RUN) continue
+    runs.push(together.range(from, stretch.to))
+    lines = 0
+  }
+  return BlockWrapper.set(runs)
+}
+
+// The runs cut to the lines CodeMirror draws, so its gap for those it doesn't is never inside one. It watches only the gaps
+// beside the text for one that comes on screen, and a caret put out of sight there would not be scrolled to
+export function runsDrawn(runs: RangeSet<BlockWrapper>, { from, to }: Spot): RangeSet<BlockWrapper> {
+  if (runs.size === 0) return runs
+  const cut: Range<BlockWrapper>[] = []
+  runs.between(from, to, (start, end, wrapper) => {
+    if (start < to && end > from) cut.push(wrapper.range(Math.max(start, from), Math.min(end, to)))
+  })
+  return BlockWrapper.set(cut)
 }
 
 // Joined layer by layer, since CodeMirror's own way to make a set of them all goes a call deeper for each
