@@ -1,7 +1,8 @@
 import { EditorState, Text } from '@codemirror/state'
 import { Tree } from '@lezer/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
+import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS } from '../api/editor.ts'
+import { parseDrawerCall } from '../api/ui.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
 import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -40,8 +41,8 @@ describe("a link mark's shape", () => {
 
   it('comes in a decorate call the drawer reads', () => {
     const text = JSON.stringify({ v: 1, kind: 'call', id: 1, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks: [link(0, 3, 'a')] } })
-    expect(parseBridgeCall(text)).toMatchObject({ args: { marks: [{ kind: 'link', id: 'a' }] } })
-    expect(parseBridgeCall(text.replace('"id":"a"', '"id":"a b"'))).toBe(null)
+    expect(parseDrawerCall(text)).toMatchObject({ args: { marks: [{ kind: 'link', id: 'a' }] } })
+    expect(parseDrawerCall(text.replace('"id":"a"', '"id":"a b"'))).toBe(null)
   })
 })
 

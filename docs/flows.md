@@ -190,7 +190,7 @@ sequenceDiagram
     W->>D: window(), caller window editor n
     D->>FC: admit(way)
     alt over the rate
-        FC-->>D: dropped, a window's way is never closed
+        FC-->>D: never run, a call answered throttled, a window's way is never closed
     end
     D->>G: precheck on the editor's fixed items
     D->>L: prepare, latch on the note's key
@@ -227,7 +227,7 @@ sequenceDiagram
 4. `core/backend/runtime/window-way.ts` the IPC listener in `WindowWay`: names the load `n` and hands the message to the router's `window` way
 5. `core/backend/runtime/window-way.ts` `checkSender` answers true only for the window's own top frame, alive, on `hetu://editor` with no user or port. The wrapper turns that into the caller `{ kind: 'window', role, n }` or `null`
 6. `core/backend/router/door.ts` `window`: runs the check before anything else, parses the caller as `{ kind: 'window', role, n }` and calls `receive`
-7. `core/backend/router/door.ts` `receive`: flood control's `admit`. A window over the rate only drops, since closing its way would lock the human out
+7. `core/backend/router/door.ts` `receive`: flood control's `admit`. A window's call over the rate is answered `throttled` and never run, past the flood cap it gets no reply. Its way is never closed, since that would lock the human out
 8. `core/backend/router/route.ts` `call`, then `shape` and `floorOf` (both in `core/backend/router/shape.ts`): `luoshu.write` is `power` on the raw path
 9. `core/backend/router/open-calls.ts` `admitted`: a window's `onBehalf` makes no pair (`pairOf` in `core/backend/router/context.ts` needs a plugin root)
 10. `core/backend/router/route.ts` `run` precheck through `core/backend/router/provide.ts` `decideFor` to `core/backend/policy/gate/gate.ts` `decide`. A window's items come from `itemsOf`, compiled from the fixed list `windowGrants` in `core/api/windows.ts` by `stateChanged`

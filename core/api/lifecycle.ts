@@ -79,7 +79,6 @@ export type Init = z.infer<typeof init>
 
 // The state of the plugin's requires and plugin.call targets again, sent whenever one of them changes
 export const depsMessage = z.strictObject({ ...head, kind: z.literal('deps'), deps })
-export type Deps = z.infer<typeof depsMessage>
 
 // From the plugin once its start resolved. Carries nothing, the way in names the half
 export const ready = z.strictObject({ ...head, kind: z.literal('ready') })
