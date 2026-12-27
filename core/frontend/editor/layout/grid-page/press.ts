@@ -76,9 +76,12 @@ export function watchPresses(page: Window): void {
     if (event.isTrusted) does(event as E)
   }, true)
   let dropped = false
+  // Whether a key went down since the last press, as a menu that a key opened has no press behind it and says so nowhere
+  let keyed = false
+  on('keydown', () => { keyed = true })
   const drop = (event: MouseEvent) => {
     // Enter on a button is a click with no press behind it
-    if (!dropped || event.detail === 0) return
+    if (!dropped || (event.type === 'contextmenu' ? keyed : event.detail === 0)) return
     event.preventDefault()
     event.stopImmediatePropagation()
   }
@@ -87,6 +90,7 @@ export function watchPresses(page: Window): void {
     for (const [id, { type }] of pressed) if (event.isPrimary && type === event.pointerType) pressed.delete(id)
     if (holds) holdPress(event, marked())
     dropped = same !== null
+    keyed = false
     if (!dropped) return
     movedUnder()
     event.stopImmediatePropagation()
@@ -98,7 +102,7 @@ export function watchPresses(page: Window): void {
   on('pointercancel', event => {
     if (event.pointerType !== 'mouse') letGo(event)
   })
-  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) on<MouseEvent>(type, drop)
+  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu']) on<MouseEvent>(type, drop)
   on<MouseEvent>('mousedown', event => {
     if ((event.target as Element).localName === 'iframe') event.preventDefault()
   })
