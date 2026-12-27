@@ -169,6 +169,10 @@ body { display: flex; flex-direction: column; }
 #base button::before,
 #base button::after { content: none; }
 
+/* A plugin's button that carries a note is that note's row, and a row takes no brackets */
+.hetu-button[data-hetu-note-path]::before,
+.hetu-button[data-hetu-note-path]::after { content: none; }
+
 #editors {
   position: absolute;
   inset: 0;
