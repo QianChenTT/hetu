@@ -44,6 +44,12 @@ export class LastPress {
     return !press.reached
   }
 
+  // The frame went off the screen with nothing done by the human and can hold no focus. What the page rests focus on then does
+  // not end the press, and focus the frame takes is no more its own than another's
+  waits(instance: string): void {
+    if (this.press?.instance === instance) this.press.reached = false
+  }
+
   // Focus went to the title for the press
   onTitle(): void {
     if (this.press !== null) this.press.done = null

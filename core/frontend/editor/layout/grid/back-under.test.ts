@@ -1,7 +1,7 @@
 // A view put away from under or over a row of several windows, or beside a stack of them, comes back along those windows alone
 import { describe, expect, it } from 'vitest'
 import { EDITOR, fit, remembered, shelve, showView } from './index.ts'
-import type { Arrangement, Key } from './index.ts'
+import type { Arrangement, Key, Node } from './index.ts'
 import { column, leaf, row, sizeOf, withRoot } from './fixture.ts'
 
 const ROOM = { width: 1600, height: 900 }
@@ -19,6 +19,12 @@ const under = withRoot(row(column(row(leaf('files'), leaf('search')), leaf('link
 describe('a view put away from along several windows', () => {
   it('comes back under the two it stood under, never under the editor too', () => {
     expect(back(away(under, 'links'), 'links')).toEqual(under.root)
+  })
+
+  it('leaves the row it comes back under as tall as a hand set it', () => {
+    const root: Node = { kind: 'split', axis: 'column', children: [leaf(EDITOR), row(leaf('files'), leaf('search')), leaf('links')], sizes: [null, 210, 170] }
+    const sized = withRoot(root)
+    expect(back(away(sized, 'links'), 'links')).toEqual(root)
   })
 
   it('and with nothing kept of its window, as one put away before it was ever drawn', () => {

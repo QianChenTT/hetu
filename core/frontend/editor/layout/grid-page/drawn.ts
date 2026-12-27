@@ -31,7 +31,7 @@ function behindOf({ arrangement, fitted }: Stand, drawers: ReadonlyMap<Key, Draw
   return new Map(strips.map(([key, box]) => [key, behindStrip(box, others.get(key) ?? 0, measure)]))
 }
 
-export function drawn(stand: Stand, now: Now, measure: Measure, last: ReadonlyMap<Key, Head> | null): GridSnapshot {
+export function drawn(stand: Stand, now: Now, measure: Measure, last: ReadonlyMap<Key, Head> | null): Omit<GridSnapshot, 'queue'> {
   const { arrangement, fitted, room, views } = stand
   const waiting: Waits[] = [
     ...arrangement.shelf.filter(({ key }) => views.has(key)).map(({ key, by }): Waits => ({ key, by })),

@@ -5,13 +5,14 @@ import { onOwnMessage } from '../../../lib/own-messages.ts'
 import type { ViewInstance } from '../../views.ts'
 import { sideOr } from '../grid/index.ts'
 import type { Layout, LayoutOptions } from '../layout.ts'
-import type { WindowSource } from '../window-source.ts'
+import type { Stood, WindowSource } from '../window-source.ts'
 import { GridPage } from './controller.ts'
 import { WindowFocus } from './focus.ts'
 import { GridView, type Outside, placesIn } from './grid.tsx'
 import { Mapping, pageLayerHeld } from './mapping.ts'
-import { watchPresses } from './press.ts'
-import type { ViewInfo } from './shapes.ts'
+import { pressKept, watchPresses } from './press.ts'
+import { Queueing } from './queueing.ts'
+import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import type { Clock } from './slide.ts'
 import { watchTab } from './tab-order.ts'
 import { watchKeys } from './undo-keys.ts'
@@ -31,12 +32,15 @@ export type GridParts = {
   // The layers laid out again, now or before the next frame
   place(): void
   schedule(): void
-  // Focus on an element, or on the note with null, as the page's own move
-  rest(to: HTMLElement | null): void
+  // Focus on an element, as the page's own move
+  rest(to: HTMLElement): void
+  // The size a view was last laid at, null for one never laid since the start, removed for one whose frame loaded anew by itself
+  // and is never given back to it
+  laidSize(instance: string): { width: number, height: number } | 'removed' | null
 }
 
 // arrange opens the map of the windows and closes it again, which the core key Mod+\ asks for
-// takesFocus gives the map the focus the page would give the note, which is inert under it, and says whether it did
+// takesFocus gives the map or the open queue the focus the page would give the note, which is inert under it, and says whether it did
 export type Grid = { layout(options: LayoutOptions): Layout, windows: WindowSource, arrange(): void, takesFocus(): boolean }
 export type StartGrid = (parts: GridParts) => Grid
 
@@ -98,7 +102,7 @@ function drawnWindows(grid: GridPage, root: HTMLElement, outside: Outside, { sta
 
 // Where the grid draws outside the base layer. The lights stand in the stage over every layer a plugin draws in, and the line in
 // the bar, which the page draws after the grid starts and anew if it failed, so it is put there at each placing
-function outsideOf(stage: HTMLElement): Omit<Outside, 'mapped'> & { keep(): void } {
+function outsideOf(stage: HTMLElement): Omit<Outside, 'covered'> & { keep(): void } {
   const made = (localName: string, className: string) => Object.assign(document.createElement(localName), { className })
   const [said, lights, button] = [made('span', 'grid-saying'), made('div', 'grid-lights'), made('span', 'grid-arrange')]
   stage.append(lights)
@@ -110,6 +114,36 @@ function outsideOf(stage: HTMLElement): Omit<Outside, 'mapped'> & { keep(): void
       const controls = document.getElementById('app-controls')
       if (controls !== null && button.parentElement !== controls) controls.append(button)
     },
+  }
+}
+
+// The waiting windows the layers stand in the queue's boxes. The map covers them all
+function waitingIn({ queue, arranging }: GridSnapshot): Stood {
+  if (arranging) return { views: [], veil: 0 }
+  const views = queue.items.flatMap(({ instance, box: { x, y, width, height }, show, hidden }) => (hidden || show === 0 ? [] : [{ instance, box: { left: x, top: y, width, height }, show }]))
+  return { views, veil: queue.veil }
+}
+
+function uncover(grid: GridPage): void {
+  grid.arrange(false)
+  grid.openQueue(false)
+}
+
+// The page under the map or the open queue. What goes gives focus back before what comes takes it
+function covering(grid: GridPage, root: HTMLElement, focus: WindowFocus, lights: HTMLElement): Pick<Outside, 'covered'> & Pick<Grid, 'takesFocus'> {
+  const mapping = new Mapping(focus, lights)
+  const queueing = new Queueing({
+    focus, lights, wanted: () => grid.focusWanted() !== null, carries: () => grid.snapshot().carried !== null,
+    // The plain layout stands in too, or the drawing went while the grid has it open still
+    byItself: () => grid.snapshot().queue.count === 0 || grid.snapshot().queue.open || !root.isConnected,
+  })
+  return {
+    covered: by => {
+      if (by === 'map') queueing.drawn(false)
+      mapping.drawn(by === 'map')
+      if (by !== 'map') queueing.drawn(by === 'queue')
+    },
+    takesFocus: () => mapping.takesFocus() || queueing.takesFocus(),
   }
 }
 
@@ -139,32 +173,35 @@ function watchUse(grid: GridPage, stage: HTMLElement): void {
   }, true)
   onOwnMessage<{ hetu?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>(data => {
     const { down, x, y } = data?.press ?? {}
-    if (data?.hetu === 'press' && down === true && typeof x === 'number' && typeof y === 'number') pressed(x, y)
+    if (data?.hetu === 'press' && down === true && !pressKept() && typeof x === 'number' && typeof y === 'number') pressed(x, y)
     else if (data?.hetu === 'frame-key') grid.typed()
   })
   window.addEventListener('pagehide', () => grid.flush())
 }
 
+// The view an instance draws, null for none
+function viewDrawnBy(views: readonly ViewInstance[], instance: string): string | null {
+  const held = views.find(each => each.instance === instance)
+  return held === undefined ? null : keyOf(held)
+}
+
 export const startGrid: StartGrid = parts => {
-  const { stage, mac, views, notes, kept, save, place, schedule, rest } = parts
+  const { stage, mac, views, notes, kept, save, place, schedule, rest, laidSize } = parts
   const root = document.createElement('div')
   root.className = 'grid-root'
   const outside = outsideOf(stage)
   const undoHeld = () => outside.said.contains(document.activeElement)
-  const grid = new GridPage({ save, kept, measure: wordWidth(root), clock: clockOf(place), undoHeld })
+  const grid = new GridPage({ save, kept, measure: wordWidth(root), clock: clockOf(place), undoHeld, drawnSize: laidSize })
   // The heads' words are measured in their face, so again once one arrives
   document.fonts.addEventListener('loadingdone', () => grid.redraw())
-  const viewOf = (instance: string) => {
-    const held = views().find(each => each.instance === instance)
-    return held === undefined ? null : keyOf(held)
-  }
+  const viewOf = (instance: string) => viewDrawnBy(views(), instance)
   const focus = new WindowFocus({ grid, root, said: outside.said, viewOf, rest })
-  const mapping = new Mapping(focus, outside.lights)
-  const drawn = drawnWindows(grid, root, { ...outside, mapped: open => mapping.drawn(open) }, parts)
+  const { covered, takesFocus } = covering(grid, root, focus, outside.lights)
+  const drawn = drawnWindows(grid, root, { ...outside, covered }, parts)
   focus.watch(window)
   watchPresses(window)
   watchUse(grid, stage)
-  watchTab(root, () => grid.snapshot().arranging)
+  watchTab(root, () => grid.snapshot().arranging || grid.snapshot().queue.open, pageLayerHeld)
   watchKeys(grid, mac, act => {
     flushSync(act)
     place()
@@ -176,16 +213,22 @@ export const startGrid: StartGrid = parts => {
       flushSync(() => grid.arrange(!grid.snapshot().arranging))
       place()
     },
-    takesFocus: () => mapping.takesFocus(),
+    takesFocus,
     windows: {
       ...drawn,
+      placeholders: () => {
+        focus.placing()
+        return drawn.placeholders()
+      },
       namesAll: true,
       strip: id => (id === 'tabs-main' ? root.querySelector<HTMLElement>('.grid-tabs') : null),
       moving: () => grid.snapshot().moving,
+      waitingSeen: () => waitingIn(grid.snapshot()),
       placed: () => {
         outside.keep()
-        // The plain layout has no map
-        if (!root.isConnected) grid.arrange(false)
+        // The plain layout has no map and no queue
+        outside.lights.hidden = !root.isConnected
+        if (outside.lights.hidden) uncover(grid)
         focus.placed()
       },
     },

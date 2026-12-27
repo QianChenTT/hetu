@@ -3,7 +3,7 @@ import { type Arrangement, EDITOR, type Key, leavesOf, type Node } from '../fron
 import { dividerId } from '../frontend/editor/layout/grid-page/divide.ts'
 import { readArrangement } from '../frontend/editor/layout/grid-page/arranged.ts'
 import type { ViewInfo } from '../frontend/editor/layout/grid-page/shapes.ts'
-import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, view } from './grid-page-fixture.ts'
+import { clockOf, column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, view } from './grid-page-fixture.ts'
 import { LONG_TEST_BODY } from './waits.ts'
 
 // Whatever is done to the grid's page in whatever order, each view stands once and what it writes reads back whole
@@ -86,21 +86,104 @@ function carry(page: Page, next: () => number, one: <T>(from: readonly T[]) => T
 // Every view that stood or waited before a drop does after it
 const everyView = ({ root, shelf }: Arrangement): Key[] => [...leavesOf(root), ...shelf.map(each => each.key)].sort()
 
+// The queue holds each view that waits once and nothing that stands, and stands open over the page only with something in it
+function queueHolds(page: Page, when: string): void {
+  const { queue, waiting, arranging } = page.grid.snapshot()
+  const items = queue.items.filter(each => !each.leaving)
+  expect(items.flatMap(each => each.keys).sort(), when).toEqual(waiting.map(each => each.key).sort())
+  expect(queue.count, when).toBe(items.length)
+  expect(items.every(each => each.keys.includes(each.shown)), when).toBe(true)
+  if (queue.open) expect([queue.count > 0, arranging], when).toEqual([true, false])
+  if (!queue.moving) expect([queue.veil, queue.items.length], when).toEqual([queue.open ? 1 : 0, queue.count])
+}
+
+// A waiting window brought back stands where its outline did and sends nothing else to wait, or nothing changes at all
+function bringBack(page: Page, one: <T>(from: readonly T[]) => T, when: string): string {
+  const { grid } = page
+  // A window held by the pointer ends first, so the outline is of what stands
+  grid.callOff()
+  const before = grid.snapshot()
+  const waited = new Set(before.waiting.map(each => each.key))
+  const items = before.queue.items.filter(each => !each.leaving)
+  if (items.length === 0) return 'bringBack none'
+  const { id, keys, shown } = one(items)
+  when += `, bringBack ${id}`
+  if (before.queue.open) grid.pointAt(id)
+  const outline = grid.snapshot().queue.preview
+  grid.bringBack(id)
+  const after = grid.snapshot()
+  const waits = after.waiting.map(each => each.key)
+  if (after.said.includes('in the queue')) {
+    expect(new Set(waits), when).toEqual(waited)
+    return `bringBack ${id} refused`
+  }
+  expect(waits.filter(key => !waited.has(key) || keys.includes(key)), when).toEqual([])
+  const box = after.fitted.windows.get(shown)
+  expect(box, when).toBeDefined()
+  if (outline !== null && !after.moving) expect(box, when).toEqual(outline)
+  return `bringBack ${id}`
+}
+
+// A waiting window dragged out of the queue or off the map, by the pointer or by keys. Dropped, it stands with every tab it waited
+// with where the preview stood, else it waits as it did
+function carryQueued(page: Page, next: () => number, one: <T>(from: readonly T[]) => T, when: string): string {
+  const { grid } = page
+  grid.callOff()
+  if (next() < 0.3) grid.arrange(true)
+  else grid.openQueue(true)
+  const before = grid.snapshot()
+  const items = before.queue.items.filter(each => !each.leaving)
+  if (items.length === 0) return 'carryQueued none'
+  const { id, keys, shown } = one(items)
+  const { fitted, room } = before
+  const target = one([...fitted.windows.keys(), ...fitted.strips.keys()])
+  const box = page.size(target)!
+  const byKeys = next() < 0.3
+  when += `, carryQueued ${id} ${byKeys ? 'keys' : target}`
+  grid.carryQueued(id, byKeys ? null : { x: room.width / 2, y: room.height / 2 })
+  expect([grid.snapshot().queue.open, grid.snapshot().carried?.view], when).toEqual([false, shown])
+  if (byKeys) for (let i = 0; i < 5; i++) grid.steer(one(['left', 'right', 'right', 'up', 'down'] as const), next() < 0.3)
+  else grid.carryTo(next() < 0.1 ? { x: 2, y: 2 } : { x: box.x + box.width * one([0.1, 0.5, 0.9]), y: box.y + box.height * one([0.1, 0.5, 0.95]) })
+  const { over } = grid.snapshot().carried!
+  const ends = next()
+  if (ends < 0.7) grid.carryEnd()
+  else if (ends < 0.85) grid.callOff()
+  else return `carryQueued ${id} held`
+  const after = grid.snapshot()
+  if (ends >= 0.7 || over?.act == null) {
+    expect([after.arrangement, after.waiting], when).toEqual([before.arrangement, before.waiting])
+    return `carryQueued ${id} stays`
+  }
+  expect(keys.every(key => grid.tabsWith(shown).includes(key)), when).toBe(true)
+  expect(after.waiting.some(({ key }) => keys.includes(key)), when).toBe(false)
+  if (over.box !== null && !after.moving) expect(page.size(shown), when).toMatchObject(over.box)
+  return `carryQueued ${id} dropped`
+}
+
 function walk(seed: number, steps: number): void {
   const next = numbers(seed)
   const one = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!
   let running: ViewInfo[] = views.filter(() => next() < 0.6)
-  const page = pageOf(start(next), running, { width: one(WIDTHS), height: one(HEIGHTS) })
+  // Half of them with windows that move by themselves
+  const { clock, after } = clockOf()
+  const page = pageOf(start(next), running, { width: one(WIDTHS), height: one(HEIGHTS) }, seed % 2 === 0 ? clock : undefined)
   const done: string[] = []
   for (let step = 0; step < steps; step++) {
     const { key } = one(views)
-    const act = one(['show', 'show', 'putAway', 'pick', 'keep', 'keep', 'arrive', 'close', 'resize', 'resize', 'fold', 'fold', 'drag', 'drag', 'step', 'step', 'undo', 'undo', 'carry', 'carry', 'carry', 'carry'])
+    const act = one(['show', 'show', 'putAway', 'pick', 'keep', 'keep', 'arrive', 'close', 'resize', 'resize', 'fold', 'fold', 'drag', 'drag', 'step', 'step', 'undo', 'undo', 'carry', 'carry', 'carry', 'carry', 'queue', 'queue', 'bringBack', 'bringBack', 'bringBack', 'carryQueued', 'carryQueued', 'carryQueued'])
     const { fitted } = page.grid.snapshot()
     const sized = fitted.dividers.filter(each => !each.still)
     const divider = sized.length === 0 ? null : one(sized)
     const by = Math.round((next() - 0.5) * 900)
-    if (act !== 'carry') done.push(['resize', 'undo'].includes(act) ? act : ['fold', 'drag', 'step'].includes(act) ? `${act} ${divider === null ? 'none' : dividerId(divider)} ${by}` : `${act} ${key}`)
+    if (!['carry', 'bringBack', 'carryQueued'].includes(act)) done.push(['resize', 'undo', 'queue'].includes(act) ? act : ['fold', 'drag', 'step'].includes(act) ? `${act} ${divider === null ? 'none' : dividerId(divider)} ${by}` : `${act} ${key}`)
     if (act === 'undo') page.grid.undo()
+    else if (act === 'queue') page.grid.openQueue(!page.grid.snapshot().queue.open)
+    else if (act === 'bringBack') done.push(bringBack(page, one, `seed ${seed}: ${done.join(', ')}`))
+    else if (act === 'carryQueued') {
+      const before = everyView(page.grid.snapshot().arrangement)
+      done.push(carryQueued(page, next, one, `seed ${seed}: ${done.join(', ')}`))
+      expect(everyView(page.grid.snapshot().arrangement), `seed ${seed}: ${done.join(', ')}`).toEqual(before)
+    }
     else if (act === 'carry') {
       const before = everyView(page.grid.snapshot().arrangement)
       done.push(carry(page, next, one))
@@ -132,7 +215,9 @@ function walk(seed: number, steps: number): void {
       else if (!running.some(each => each.key === key)) running = [...running, views.find(each => each.key === key)!]
       page.run([...running])
     }
+    if (next() < 0.5) after(one([20, 90, 300]))
     const when = `seed ${seed}: ${done.join(', ')}`
+    queueHolds(page, when)
     standsOnce(page.grid.snapshot().arrangement, when)
     holdsAll(page.grid.snapshot().arrangement, running, when)
     const written = page.writes.at(-1) ?? null

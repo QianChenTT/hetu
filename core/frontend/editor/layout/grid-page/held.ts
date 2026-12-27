@@ -1,4 +1,4 @@
-import { type Arrangement, editorWith, fit, type Key, keepWaiting, leavesOf, markUsed, pick, placed, regrow, type Room, shelveForRoom, startLayout, unheld } from '../grid/index.ts'
+import { type Arrangement, editorWith, fit, type Key, keepWaiting, leavesOf, markUsed, pick, placed, regrow, remembered, type Room, shelveForRoom, type Size, startLayout, unheld } from '../grid/index.ts'
 import { openArrangement } from './arranged.ts'
 import { absentFrom, arrived, comesByItself, spareWindows } from './arrive.ts'
 import type { Act, Stand } from './shapes.ts'
@@ -28,9 +28,11 @@ export class Held {
   private settledAs = standing(this.now)
   // The views running then
   private ran: ReadonlySet<Key> = new Set()
-  // The views that waited on the shelf while running. They go on waiting until the window grows, closed and opened again or
+  // The views that waited while running, on the shelf or in the tree with no window. They go on waiting until the window grows, closed and opened again or
   // not
   private waited: ReadonlySet<Key> = new Set()
+  // What each view that ran asked for, as a closed plugin says it no more
+  private readonly sizes = new Map<Key, Size>()
   // Whether nothing was stored that reads and the person arranged nothing since, so the start layout stands
   private fresh = false
   // Whether what storage holds is the grid's own, and whether a view was used since it was written
@@ -59,9 +61,11 @@ export class Held {
     this.settledAs = standing(arrangement)
   }
 
-  // Views came or went, or the room is known: the arrangement worked out anew from the one with every view in its place
-  settle(seen: Seen): void {
+  // Views came or went, or the room is known: the arrangement worked out anew from the one with every view in its place.
+  // queued is what the last fit left with no window
+  settle(seen: Seen, queued: readonly Key[] = []): void {
     const { views, room, sizeOf } = seen
+    for (const { key, size } of views.values()) this.sizes.set(key, size)
     if (this.fresh) {
       const recent = this.now.recent
       const coming = [...views.values()].filter(view => !view.opens)
@@ -72,13 +76,23 @@ export class Held {
     if (standing(this.now) !== this.settledAs) this.withAbsent = this.now
     const { recent, held } = this.now
     const from: Arrangement = { ...this.withAbsent, recent, ...(held === undefined ? {} : { held }) }
-    const arrangement = shelveForRoom(from, absentFrom(from, views))
+    const arrangement = this.withoutAbsent(from, seen)
     const stands = new Set(leavesOf(this.now.root))
-    const shelved = this.now.shelf.map(each => each.key).filter(key => this.ran.has(key))
-    this.waited = new Set([...[...this.waited].filter(key => !stands.has(key)), ...shelved])
+    const waiting = [...this.now.shelf.map(each => each.key), ...queued].filter(key => this.ran.has(key))
+    this.waited = new Set([...[...this.waited].filter(key => !stands.has(key)), ...waiting])
     this.now = arrived({ ...seen, arrangement, fitted: fit(arrangement, sizeOf, room, seen.options()) }, key => !this.waited.has(key))
     this.settledAs = standing(this.now)
     this.ran = new Set(views.keys())
+  }
+
+  // The views not running put on the shelf. One that ran keeps what its window was, as one put away does: its neighbours say
+  // where it stood once others left or came back too
+  private withoutAbsent(from: Arrangement, { views, room, sizeOf, options }: Seen): Arrangement {
+    const gone = absentFrom(from, views)
+    if (gone.length === 0) return from
+    const asked = (key: Key) => (views.has(key) ? undefined : this.sizes.get(key)) ?? sizeOf(key)
+    const ran = shelveForRoom(from, gone.filter(key => this.sizes.has(key)))
+    return shelveForRoom(remembered(ran, from, fit(from, asked, room, options()), room, asked), gone)
   }
 
   // The room changed from what it was. A window that grew gives what waits for room its room back, while the note keeps its

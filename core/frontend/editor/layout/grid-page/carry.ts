@@ -1,7 +1,8 @@
-import { type Box, drop, type Dropped, EDITOR, type Fitted, fits, type Key, MAX_SPLIT_DEPTH, MAX_WINDOWS, tabsOf, verdictOf, windowOf, windowSize, type Zone } from '../grid/index.ts'
+import { type Box, drop, type Dropped, EDITOR, type Fitted, fits, type Key, MAX_SPLIT_DEPTH, MAX_WINDOWS, shelveForRoom, tabsOf, verdictOf, windowOf, windowSize, type Zone } from '../grid/index.ts'
 import { drawnNow, settled } from './outcome.ts'
 import type { Act, Over, Stand } from './shapes.ts'
 import { inWords, isolated, list, ownerSaid, titleOf, titlesOf } from './words.ts'
+import type { Waiter } from './queue-layout.ts'
 import { aimedNext, type Direction, type Drawn, leftOwn, type Point, type Under, under } from './zones.ts'
 
 // A window or one of its tabs in the person's hand, by the pointer or picked up by a key. Nothing moves until it is dropped:
@@ -23,7 +24,8 @@ const WHY: Record<Refused, string> = {
 // How far the note may move without a word of it, px
 const NOTE_STIRS = 24
 
-export type Carried = { view: Key, whole: boolean, by: 'pointer' | 'keys' }
+// waits is a window that comes from the queue, which stands in none of those drawn
+export type Carried = { view: Key, whole: boolean, by: 'pointer' | 'keys', waits: boolean }
 
 export class Carry {
   readonly carried: Carried
@@ -36,15 +38,18 @@ export class Carry {
   private away = false
   private readonly fit: (arrangement: Stand['arrangement']) => Fitted
 
-  constructor(stand: Stand, fit: (arrangement: Stand['arrangement']) => Fitted, carried: Carried, start: Point | null) {
-    this.from = { ...stand, arrangement: drawnNow(stand) }
+  // waiter is the waiting window this takes from the queue, null for one that is drawn
+  constructor(stand: Stand, fit: (arrangement: Stand['arrangement']) => Fitted, carried: Carried, start: Point | null, waiter: Waiter | null = null) {
+    const arrangement = drawnNow(stand)
+    // One that waits in the tree for room is taken from the shelf as any
+    this.from = { ...stand, arrangement: waiter === null ? arrangement : shelveForRoom(arrangement, waiter.keys) }
     this.fit = fit
     this.carried = carried
     this.start = start
-    const leaf = windowOf(stand.arrangement.root, carried.view)
+    const leaf = windowOf(this.from.arrangement.root, carried.view)
     this.own = leaf?.key ?? carried.view
-    this.views = carried.whole && leaf !== null ? tabsOf(leaf) : [carried.view]
-    if (carried.by === 'keys') this.aim({ target: this.own, zone: 'middle' })
+    this.views = waiter !== null ? waiter.keys : carried.whole && leaf !== null ? tabsOf(leaf) : [carried.view]
+    if (carried.by === 'keys') this.aim({ target: waiter !== null ? 'shelf' : this.own, zone: 'middle' })
   }
 
   private title(view: Key): string {
@@ -116,12 +121,12 @@ export class Carry {
   private judged(at: Under): Over {
     const { target, zone } = at
     const { arrangement, fitted, sizeOf } = this.from
-    const { view, whole } = this.carried
+    const { view, whole, waits } = this.carried
     const place = { target, zone, ...(at.at === undefined ? {} : { at: at.at }), ...(at.line === undefined ? {} : { line: at.line }) }
-    // Its own window's middle is where it is, which nothing is said of
-    const home = target === this.own && (zone === 'middle' || whole || (this.others.length === 0 && zone !== 'tab'))
+    // Its own window's middle is where it is, and the queue where one that waits is, which nothing is said of
+    const home = target === 'shelf' ? waits : target === this.own && (zone === 'middle' || whole || (this.others.length === 0 && zone !== 'tab'))
     if (home) return { ...place, box: null, words: '', act: null, home }
-    const done = drop(arrangement, view, target, zone, fitted, sizeOf, { ...this.from.options(view), whole, ...(at.at === undefined ? {} : { at: at.at }) })
+    const done = drop(arrangement, view, target, zone, fitted, sizeOf, { ...this.from.options(view), whole, waiting: this.views, ...(at.at === undefined ? {} : { at: at.at }) })
     if (!done.ok) return { ...place, box: at.line === undefined ? this.half(target, zone) : null, words: WHY[done.why], act: null, home: done.why === 'same-place' }
     const act: Act = {
       arrangement: done.arrangement, named: [...this.views, ...(target === 'shelf' ? [] : [target])], said: this.said(at),

@@ -4,9 +4,9 @@ import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
 import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
-import { type Laid, lay } from './lay.ts'
+import { type Laid, laidSize, lay, showWaiting, type Size } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
-import { columnsSource, type Placeholder, placeholdersOf, type WindowSource } from './layout/window-source.ts'
+import { columnsSource, type Placeholder, placeholdersOf, type Stood, type WindowSource } from './layout/window-source.ts'
 import type { TabLabel } from './tab-name.ts'
 import { drawTitle, type Tab, TabStrips, type TitleText } from './tab-strips.ts'
 import { LAYOUT_OWNER, SKELETON, type UiPort } from './ui-port.ts'
@@ -30,7 +30,10 @@ export type EditorsLike = {
 export type FramesLike = {
   // The frame drawing a view instance, laid over its slot or hidden for null
   place(owner: string, instance: string, frame: string, box: Laid | null): void
-  forget(keep: ReadonlySet<string>): void
+  // A waiting view's frame shown scaled in a box, inert. It mounts none, so it is false for a view never shown
+  showWaiting(instance: string, box: Rect, show: number): boolean
+  laidSize(instance: string): Size | 'removed' | null
+  forget(keep: ReadonlySet<string>, inGrid: boolean): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
 }
@@ -90,6 +93,8 @@ export class Layers {
   private plainHeld: Placeholder[] = []
   private plainKey = ''
   private queued = false
+  // Over everything in the lifted layer but the views that stand scaled, made as the first is seen
+  private veil: HTMLElement | null = null
   // Each strip's title elements in the order drawn, which the arrow keys move along
   private readonly strips = new Map<string, HTMLElement[]>()
   private readonly tabStrips: TabStrips
@@ -189,6 +194,13 @@ export class Layers {
     return shown
   }
 
+  // The size a view was last laid at, shown now or not, null for one never laid since the start, removed for one whose frame was
+  // taken out for loading anew
+  laidSize(instance: string): Size | 'removed' | null {
+    const root = this.views.get(instance)?.root
+    return this.frames?.laidSize(instance) ?? (root === undefined ? null : laidSize(root))
+  }
+
   // Everything laid out again by what lays out the windows: the columns, or the plain layout while they can't
   place(): void {
     const skeleton = this.ui.drawing() !== null ? this.skeleton : null
@@ -219,6 +231,9 @@ export class Layers {
     // A down view in its slot, which its tab shows as selected though nothing of it is shown
     const noted = new Set<string>()
     const laid = new Set<HTMLElement>()
+    // One that stands is in no slot until it is back, so its plugin hears no size on the way
+    const stood = windows?.waitingSeen?.() ?? { views: [], veil: 0 }
+    const standing = new Set(stood.views.map(each => each.instance))
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
     for (const { node, element, closing } of placeholders) {
@@ -248,9 +263,9 @@ export class Layers {
       }
       const instance = node.instance as string
       const held = this.ui.views.get(instance)
-      if (held === null || shown.has(instance)) continue
-      if (held.down) {
-        const note = this.downNote(instance, held.owner)
+      if (held === null || shown.has(instance) || standing.has(instance)) continue
+      const note = this.noteFor(instance, held.owner, held.down, windows)
+      if (note !== null) {
         noted.add(instance)
         lay(note, at)
         laid.add(note)
@@ -267,6 +282,7 @@ export class Layers {
       lay(root, at)
       laid.add(root)
     }
+    this.standIn(stood, framed, laid)
     // What isn't placed this time is hidden where it is, never moved, so a view keeps its focus and scroll
     for (const element of [...this.views.values()].map(tree => tree.root).filter(root => root.parentElement === this.parts.lifted)) {
       if (!laid.has(element)) lay(element, null)
@@ -277,7 +293,7 @@ export class Layers {
     if (!moving) for (const held of this.ui.views.all()) this.ui.views.shown(held.instance, held.down ? null : sizeOf(shown.get(held.instance)))
     const after = this.shownViews()
     const shownSetChanged = before.size !== after.size || [...after].some(instance => !before.has(instance))
-    this.frames?.forget(framed)
+    this.frames?.forget(framed, windows?.waitingSeen !== undefined)
 
     // Editors over their boxes. The first placeholder for an instance wins
     const placed = new Map<string, Rect>()
@@ -316,6 +332,28 @@ export class Layers {
     if (shownSetChanged) this.hooks.viewsShownChanged()
     this.keepTabFocus(focused)
     this.windows?.placed?.()
+  }
+
+  // The views that wait stood in their boxes, never moved in the page, each kept from being hidden with the rest
+  private standIn({ views, veil }: Stood, framed: Set<string>, laid: Set<HTMLElement>): void {
+    for (const { instance, box, show } of views) {
+      const held = this.ui.views.get(instance)
+      if (held === null || held.down) continue
+      if (held.spec.frame !== undefined) {
+        if (this.frames?.showWaiting(instance, box, show) === true) framed.add(instance)
+        continue
+      }
+      const root = this.views.get(instance)?.root
+      if (root?.parentElement === this.parts.lifted && showWaiting(root, box, show)) laid.add(root)
+    }
+    if (veil === 0 && this.veil === null) return
+    if (this.veil === null) {
+      this.veil = document.createElement('div')
+      this.veil.className = 'grid-veil'
+      this.parts.lifted.append(this.veil)
+    }
+    this.veil.hidden = veil === 0
+    this.veil.style.opacity = String(veil)
   }
 
   // Focus on a tab or +n that went moves to the current tab of its strip, never to the page's body. A +n stands only in a
@@ -388,15 +426,19 @@ export class Layers {
     return holder
   }
 
-  private downNote(instance: string, owner: string): HTMLElement {
+  private noteFor(instance: string, owner: string, down: boolean, windows: WindowSource | null): HTMLElement | null {
+    // In the grid a frame taken out for loading anew leaves words in its place too, as its window may come from the queue
+    const removed = !down && windows?.waitingSeen !== undefined && this.frames?.laidSize(instance) === 'removed'
+    if (!down && !removed) return null
     let note = this.downs.get(instance)
     if (note === undefined) {
       note = document.createElement('div')
       note.className = 'hetu-down'
-      note.textContent = `${owner} isn't running. Restart it, or switch it on, in the trusted window's Plugins tab`
       this.parts.lifted.append(note)
       this.downs.set(instance, note)
     }
+    const said = removed ? `${owner}'s page loaded itself anew, so it was closed. Restart ${owner} in the trusted window's Plugins tab` : `${owner} isn't running. Restart it, or switch it on, in the trusted window's Plugins tab`
+    if (note.textContent !== said) note.textContent = said
     return note
   }
 

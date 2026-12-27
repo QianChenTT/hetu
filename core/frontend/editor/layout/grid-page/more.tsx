@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { keepHeldKey } from '../../acts.ts'
 import type { Key } from '../grid/index.ts'
 import { act, keepFocus, type Shown } from './drawing.ts'
+import { movedUnder } from './press.ts'
 import type { Head } from './shapes.ts'
 import { fullName, ownerSaid, titleOf } from './words.ts'
 
@@ -62,7 +63,11 @@ function List({ view, tabs, button, close, ...shown }: Shown & Pick<Props, 'view
   })
   useLayoutEffect(() => {
     document.documentElement.dataset[LISTING] = ''
-    return () => { delete document.documentElement.dataset[LISTING] }
+    movedUnder()
+    return () => {
+      delete document.documentElement.dataset[LISTING]
+      movedUnder()
+    }
   }, [])
   const latest = useRef(close)
   latest.current = close

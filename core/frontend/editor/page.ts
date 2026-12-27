@@ -91,6 +91,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   const grid = startGrid?.({
     stage: element('stage'), mac, views: () => drawer?.ui.views.all() ?? [], notes: () => views.ids(), kept: () => settings.value.favorites,
     save: arrangement => settings.keepArrangement(arrangement), place: () => layers?.place(), schedule: () => layers?.schedule(), rest: restOn,
+    laidSize: instance => layers?.laidSize(instance) ?? null,
   })
   const theDrawer = new Drawer(link, () => views.instances(), (instance, plugin) => theNotes.edited(instance, plugin), {
     mac,
@@ -642,6 +643,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     if (!shortcutViews.takeBack(to)) (to === 'note' ? focusNote() : title.current?.focus())
     if (to === 'title' && document.activeElement === title.current) document.getSelection()?.collapse(title.current, 0)
   })
+  theFrames.onNavigated = () => theLayers.schedule()
   theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself

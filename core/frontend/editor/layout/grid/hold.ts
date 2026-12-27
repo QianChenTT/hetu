@@ -49,9 +49,13 @@ export function regrow(arrangement: Arrangement, sizeOf: SizeOf, room: Room, opt
   let next = arrangement
   const back: Key[] = []
   for (const key of waiting) {
-    const done = showView(next, key, fit(next, sizeOf, room, options), sizeOf, { ...options, stamp: false, keepNote: true })
-    if (!done.ok || done.pushed.length > 0) continue
-    next = done.arrangement
+    const fitted = fit(next, sizeOf, room, options)
+    const shown = (tried: boolean) => showView(next, key, fitted, sizeOf, { ...options, stamp: false, keepNote: true, tried })
+    // Each step hetu is made larger by tries every view that waits, so the others are measured only for one that comes back
+    const fits = shown(true)
+    if (!fits.ok || fits.pushed.length > 0) continue
+    const done = shown(false)
+    next = done.ok && done.pushed.length === 0 ? done.arrangement : fits.arrangement
     back.push(key)
   }
   // A window that came back whole shows the tab used last, which is the one it showed

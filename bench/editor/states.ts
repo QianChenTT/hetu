@@ -39,6 +39,11 @@ const LINKS = 'links/links'
 const FOOTNOTES = 'footnotes/footnotes'
 const IMAGES = 'images/images'
 const HISTORY = 'note-history/history'
+const MARKS = 'hidden-marks/settings'
+const UNLINKED = 'links/unlinked'
+const EIGHT = { plugins: ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], views: [FILES, SEARCH, LINKS, FOOTNOTES, IMAGES, HISTORY, MARKS, UNLINKED] }
+// Links has a second view in these, so there are eight
+const eight = { adds: { links: { unlinked: { title: 'Unlinked', kind: 'view' as const } } } }
 type Tree = { kind: 'leaf', key: string, tabs?: string[] } | { kind: 'split', axis: 'row' | 'column', children: Tree[] }
 const leaf = (key: string): Tree => ({ kind: 'leaf', key })
 // A window of several views, the first shown
@@ -51,6 +56,12 @@ const inGrid = (title: string, plugins: string[], open: string[], root: Tree, us
   title, folder: 'full', plugins, open, grid: true, declares: SHAPES,
   arrangement: { version: 2, root, shelf: [], folded, recent: Object.fromEntries(used.map((key, at) => [key, used.length - at])), byHand: [] },
 })
+// The views put away by hand, so none was opened since the start
+function waiting(title: string, plugins: string[], root: Tree, views: string[]): State {
+  const state = inGrid(title, plugins, ['Home.md'], root)
+  return { ...state, arrangement: { ...(state.arrangement as object), shelf: views.map(key => ({ key, by: 'hand' })), byHand: views } }
+}
+const eightBeside = row(column(leaf(FILES), leaf(SEARCH)), column(leaf(MARKS), leaf(UNLINKED)), column(EDITOR, row(leaf(FOOTNOTES), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY))
 
 export const states: Record<string, State> = {
   fresh: {
@@ -254,6 +265,19 @@ export const states: Record<string, State> = {
       row(leaf(FILES), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
     ),
     frames: ['links', 'footnotes'],
+  },
+  'grid-queue': {
+    ...waiting(
+      'Grid: Links and Footnotes, drawn by frames of another site, wait in the queue and were not opened since the start', ['file-explorer', 'links', 'footnotes'], row(leaf(FILES), EDITOR), [LINKS, FOOTNOTES],
+    ),
+    frames: ['links', 'footnotes'],
+  },
+  'grid-queue-eight': { ...waiting('Grid: eight views wait in the queue and were not opened since the start', EIGHT.plugins, EDITOR, EIGHT.views), ...eight },
+  'grid-eight': { ...inGrid('Grid: eight views beside the editor, for a large window', EIGHT.plugins, ['Home.md'], eightBeside), ...eight },
+  'grid-eight-frames': {
+    ...inGrid('Grid: eight views beside the editor drawn by frames of another site, for a large window', EIGHT.plugins, ['Home.md'], eightBeside),
+    ...eight,
+    frames: EIGHT.plugins,
   },
   'grid-crowded': inGrid(
     'Grid: the editor and six views, some of which wait for room at 900 × 700', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], ['Home.md'],

@@ -1,4 +1,5 @@
 import type { UiNode } from '../../../api/ui.ts'
+import type { Rect } from '../drag.ts'
 import type { TreeView } from '../draw.ts'
 
 // The one way the page's layers learn from whatever lays out the windows where everything goes. The layers put root in
@@ -22,7 +23,13 @@ export type WindowSource = {
   moving?(): boolean
   // Everything was laid over its places, or the plain layout drew in its stead
   placed?(): void
+  // The views that wait and are seen all the same, absent for none
+  waitingSeen?(): Stood
 }
+
+// Views that stand scaled over the page in no slot, each in a box of the stage and faded in by show, 0 to 1, and how far the page
+// behind them is blurred and darkened by veil. Their plugins are told they aren't shown
+export type Stood = { views: { instance: string, box: Rect, show: number }[], veil: number }
 
 // What the page knows that an answer is held to: the layer root goes in, whether a value is an element of the page and whether
 // a view instance is there

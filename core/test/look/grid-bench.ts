@@ -47,6 +47,10 @@ export function gridBench() {
         now = JSON.stringify(await layout())
       }
     },
+    // The next press is one of its own: one this soon after the last, or after what stood over the page went, is taken for the same
+    calm: async () => {
+      await page.waitForFunction(() => !('gridPress' in document.documentElement.dataset), undefined, { timeout: DRIVEN_SHORT })
+    },
     // The line in the bar and whether it offers Undo
     said: () => page.evaluate(() => [document.querySelector('.grid-said')?.textContent, document.querySelector('.grid-undo') !== null]),
     // How often the arrangement was written
@@ -73,16 +77,19 @@ export function gridBench() {
       await settled()
     },
     windows: () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-grid-window]')].map(each => each.dataset.gridWindow)),
-    // What holds focus: a tab, a window, a strip, a divider, the note, or the page's body
+    // What holds focus: a tab, a window, a strip, a divider, the queue's control or a card in it, the note, the title in the bar,
+    // or the page's body
     focus: () => page.evaluate(() => {
       const active = document.activeElement as HTMLElement
-      const { gridTab, gridWindow, gridDivider } = active.dataset
+      const { gridTab, gridWindow, gridDivider, gridQueue, gridQueued } = active.dataset
       const strip = active.closest<HTMLElement>('[data-grid-strip]')?.dataset.gridStrip
       if (gridTab !== undefined) return `tab ${gridTab}`
       if (gridWindow !== undefined) return `window ${gridWindow}`
       if (strip !== undefined) return `strip ${strip}`
       if (gridDivider !== undefined) return `divider ${gridDivider}`
-      return active.closest('.editor') !== null ? 'note' : active.localName
+      if (gridQueue !== undefined) return 'queue'
+      if (gridQueued !== undefined) return `card ${gridQueued}`
+      return active.closest('.editor') !== null ? 'note' : active.id === 'title' ? 'title' : active.localName
     }),
     // The note's lines, an empty one too
     noteText: () => page.evaluate(() => [...document.querySelectorAll('.editor:not([hidden]) .cm-line')].map(line => line.textContent).join('\n')),

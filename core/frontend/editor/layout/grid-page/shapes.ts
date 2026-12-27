@@ -31,8 +31,8 @@ export type Act = { arrangement: Arrangement, named: Key[], said: string, focus?
 // refused, act is null for a drop that does nothing, and home that it stands there already
 export type Over = { target: Key | 'shelf', zone: Zone, at?: number, line?: Box, box: Box | null, words: string, act: Act | null, home: boolean }
 // A window or a tab in the person's hand, by the pointer or picked up by a key. whole says every tab of its window goes with
-// it, name is the sentence beside the pointer and fitting the windows it would fit as they are
-export type InHand = { view: Key, whole: boolean, by: 'pointer' | 'keys', name: string, owner: string, over: Over | null, fitting: readonly Key[] }
+// it, waits that it comes from the queue, name is the sentence beside the pointer and fitting the windows it would fit as they are
+export type InHand = { view: Key, whole: boolean, by: 'pointer' | 'keys', waits: boolean, name: string, owner: string, over: Over | null, fitting: readonly Key[] }
 
 // A running view that waits and why: put away by hand, or no room
 export type Waits = { key: Key, by: 'hand' | 'room' }
@@ -51,6 +51,54 @@ export type Head = {
   tight?: true
 }
 
+// The room a card's name has, the width of its column, and whether the owner goes under the title
+export type CardLabel = { width: number, two: boolean }
+
+// A window that waits, as the queue is told of it
+export type Waiting = {
+  id: Key
+  keys: Key[]
+  shown: Key
+  title: string
+  owner: string
+  reason: string
+  // The instance drawing the shown view
+  instance: string
+  // Its plugin isn't running
+  down: boolean
+  // Whether its view was laid since the start, so there is something of it to show
+  opened: boolean
+  // Whether its frame was taken out for loading anew, so nothing of it shows till its plugin opens the view again
+  removed: boolean
+  // The body its card is drawn from, px
+  shape: { width: number, height: number }
+}
+
+export type QueueItem = Waiting & {
+  // Where the item is drawn now, in the room's px
+  box: Box
+  // How much it is a card rather than an outline, and how much of its view shows in it, 0 to 1
+  card: number
+  show: number
+  // On its way back to its window, where the view isn't laid until it arrives
+  leaving: boolean
+  // Past the outlines that are drawn
+  hidden: boolean
+  // The room its name has as a card, kept while it goes back to an outline
+  label?: CardLabel
+}
+
+export type QueueView = {
+  count: number
+  open: boolean
+  moving: boolean
+  items: QueueItem[]
+  // The one button at rest, over the outlines and the count
+  button: Box
+  // How far the page behind is blurred and darkened, 0 to 1
+  veil: number
+}
+
 export type GridSnapshot = {
   arrangement: Arrangement
   fitted: Fitted
@@ -58,6 +106,8 @@ export type GridSnapshot = {
   views: ReadonlyMap<Key, ViewInfo>
   notes: readonly string[]
   waiting: Waits[]
+  // The queue as it is drawn, and where a press on the card under the pointer or focus would put its window
+  queue: QueueView & { preview: Box | null }
   // Each window's head, by the view it shows
   heads: ReadonlyMap<Key, Head>
   // The view the person used last, whose window's head shows its control
@@ -87,6 +137,8 @@ export type GridOptions = {
   kept(): readonly Key[]
   // A word's width in the head's face, px
   measure: Measure
+  // What an instance's view was last laid at, null when it never was, removed once its frame was taken out. Absent, none was
+  drawnSize?(instance: string): { width: number, height: number } | 'removed' | null
   // The clock windows move by themselves on, absent where they never do
   clock?: Clock
   // Whether focus is on the line's Undo, whose step then stays

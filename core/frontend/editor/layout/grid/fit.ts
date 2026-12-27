@@ -134,6 +134,12 @@ export function rankOrder(arrangement: Arrangement, sizeOf: SizeOf, options: Opt
     || (order.get(a) ?? 0) - (order.get(b) ?? 0)
 }
 
+// Whether every window of the tree fits at its least, which costs far less to ask than a fit that has to choose who waits
+export function hasRoomForAll({ root, folded }: Arrangement, sizeOf: SizeOf, room: Room): boolean {
+  const live = liveOf(root, new Set(), new Set(folded))
+  return live === null || (spanOf(live, 'row', sizeOf, room).min <= room.width + EPS && spanOf(live, 'column', sizeOf, room).min <= room.height + EPS)
+}
+
 // The views that wait for want of room, lowest ranked first: the lowest ranked whose removal frees the squeezed axis goes,
 // then those that fit again with the rest gone come back, highest ranked first, so nothing waits that need not
 export function queueFor(arrangement: Arrangement, sizeOf: SizeOf, room: Room, options: Options = {}): Key[] {

@@ -4,6 +4,7 @@ import { Divide, dividerId, dividerKey, drawnAlike, resizedSaid, stepAct } from 
 import { besideDivider, foldAct, openAct } from './fold.ts'
 import type { Before, Held, Seen } from './held.ts'
 import { saidOf, settled } from './outcome.ts'
+import type { Waiter } from './queue-layout.ts'
 import type { Act, GridSnapshot, Stand } from './shapes.ts'
 import { type Clock, Slide } from './slide.ts'
 import { type Run, Undo } from './undo.ts'
@@ -240,12 +241,19 @@ export class Moves {
     this.take(stand, openAct(stand, view))
   }
 
+  // A waiting window brought back, or refused in these words with nothing changed
+  bringBack(stand: Stand, act: Act | null, refusal: string): boolean {
+    if (act === null) this.say(refusal)
+    return this.take(stand, act)
+  }
+
   // ---- a window or a tab, which moves nothing until it is dropped
 
-  carryFrom(carried: Carried, start: Point | null): void {
+  // waiter is the waiting window it takes from the queue
+  carryFrom(carried: Omit<Carried, 'waits'>, start: Point | null, waiter: Waiter | null = null): void {
     this.callOff()
     this.slide.stop()
-    this.carry = new Carry(this.grid.stand(), arrangement => this.grid.fit(arrangement), carried, start)
+    this.carry = new Carry(this.grid.stand(), arrangement => this.grid.fit(arrangement), { ...carried, waits: waiter !== null }, start, waiter)
     this.grid.redraw()
   }
 

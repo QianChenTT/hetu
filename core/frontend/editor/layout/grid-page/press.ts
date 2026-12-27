@@ -14,41 +14,86 @@ export type Drag = { begins(): void, to(event: PointerEvent): void, end(): void 
 // till then
 export type After = { by: number, on: Element }
 
-// The pointers whose press no frame may hear, by id with their kind, from the press until no button of theirs is down
-const pressed = new Map<number, string>()
+// The pointers whose press no frame may hear, by id with their kind, from the press until no button of theirs is down. under
+// is one made under a mark
+const pressed = new Map<number, { type: string, under: boolean }>()
+
+// A press that soon after the last, or after what stood under the pointer went, is the same press, as the second of a double click
+const SAME_MS = 400
+// While it runs a press is still the last one
+let same: ReturnType<typeof setTimeout> | null = null
 
 function mark(): void {
   const { dataset } = document.documentElement
-  if (pressed.size > 0) dataset.gridPress = ''
+  if (pressed.size > 0 || same !== null) dataset.gridPress = ''
   else delete dataset.gridPress
 }
 
-function holdPress({ pointerId, pointerType }: PointerEvent): void {
-  pressed.set(pointerId, pointerType)
+function holdPress({ pointerId, pointerType }: PointerEvent, under = false): void {
+  pressed.set(pointerId, { type: pointerType, under: under || pressed.get(pointerId)?.under === true })
   mark()
 }
 
 function letGo({ pointerId }: PointerEvent): void {
-  if (pressed.delete(pointerId)) mark()
+  const held = pressed.get(pointerId)
+  if (held === undefined) return
+  pressed.delete(pointerId)
+  // What it was made under went while its button was down
+  if (held.under && !marked()) movedUnder()
+  else mark()
 }
 
-// The marks on the page's root that take the pointer from every frame, for a drag, a press, the map and the list behind `+n`
-const MARKS = ['gridDrag', 'gridPress', 'gridMapped', 'gridListing']
+// Something else is under the pointer now: the queue, the map or the list behind `+n` opened or went, or a window was put away.
+// From here on no frame, view or control hears a press till the pause between two presses is over
+export function movedUnder(): void {
+  if (same !== null) clearTimeout(same)
+  same = setTimeout(() => {
+    same = null
+    mark()
+  }, SAME_MS)
+  mark()
+}
 
-// Keeps a press made under any of those marks from every frame until its button is up, as what set the mark may be gone before
+// Whether a press under way is kept from what is under the pointer, which main tells the page of all the same
+export const pressKept = (): boolean => 'gridPress' in document.documentElement.dataset
+
+// The marks on the page's root that take the pointer from every frame, for a drag, a press, the map, the open queue and the list
+// behind `+n`
+const MARKS = ['gridDrag', 'gridPress', 'gridMapped', 'gridQueueing', 'gridListing']
+
+// Whether a press is made under one of them or on what the queue draws, whose control and moving cards stand with no mark set
+const marked = () => MARKS.some(each => each !== 'gridPress' && each in document.documentElement.dataset)
+const kept = ({ target }: Event) => marked() || 'gridPress' in document.documentElement.dataset || (target as Element).closest('[data-grid-queue-layer]') !== null
+
+// Keeps such a press from every frame until its button is up, as what set the mark may be gone before
 // that: the list goes by the press itself and the map by Escape. Where the release never comes, the next the page hears of that
 // pointer with no button down ends it, or the next touch of a finger or a pen, whose old one is gone by then. A finger or a pen
 // the system took says no more, while a mouse may still have its button down. The mouse events made of a finger's tap come after
 // all that, to what is under it by then. The page hears one on a frame only where the frame didn't hear the press, so it gives
-// that frame no focus
+// that frame no focus. One that is still the last press does nothing at all, wherever it lands
 export function watchPresses(page: Window): void {
   const on = <E extends MouseEvent = PointerEvent>(type: string, does: (event: E) => void) => page.addEventListener(type, event => {
     if (event.isTrusted) does(event as E)
   }, true)
+  let dropped = false
+  // Whether a key went down since the last press, as a menu that a key opened has no press behind it and says so nowhere
+  let keyed = false
+  on('keydown', () => { keyed = true })
+  const drop = (event: MouseEvent) => {
+    // Enter on a button is a click with no press behind it
+    if (!dropped || (event.type === 'contextmenu' ? keyed : event.detail === 0)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
   on('pointerdown', event => {
-    const marked = MARKS.some(each => each in document.documentElement.dataset)
-    for (const [id, type] of pressed) if (event.isPrimary && type === event.pointerType) pressed.delete(id)
-    if (marked) holdPress(event)
+    const holds = kept(event)
+    for (const [id, { type }] of pressed) if (event.isPrimary && type === event.pointerType) pressed.delete(id)
+    if (holds) holdPress(event, marked())
+    dropped = same !== null
+    keyed = false
+    if (!dropped) return
+    movedUnder()
+    event.stopImmediatePropagation()
   })
   on('pointermove', event => {
     if (event.buttons === 0) letGo(event)
@@ -57,6 +102,7 @@ export function watchPresses(page: Window): void {
   on('pointercancel', event => {
     if (event.pointerType !== 'mouse') letGo(event)
   })
+  for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu']) on<MouseEvent>(type, drop)
   on<MouseEvent>('mousedown', event => {
     if ((event.target as Element).localName === 'iframe') event.preventDefault()
   })

@@ -278,11 +278,11 @@ describe('a frame removed for navigating', () => {
     frames.remove('v1', true)
     frames.place('kanban', 'v1', 'board', box)
     expect(asked).toHaveLength(1)
-    frames.forget(new Set())
+    frames.forget(new Set(), false)
     frames.place('kanban', 'v1', 'board', box)
     expect(asked).toHaveLength(1)
     closed.add('v1')
-    frames.forget(new Set())
+    frames.forget(new Set(), false)
     frames.place('kanban', 'v1', 'board', box)
     expect(asked).toHaveLength(2)
   })
@@ -410,7 +410,9 @@ async function letIn(box: Rect | null = null) {
   vi.stubGlobal('window', { postMessage: (_data: unknown, options: unknown) => void used.push(options) })
   const view = { innerWidth: 1000, innerHeight: 600, addEventListener: () => {} }
   const host = { append: (child: object) => void children.push(child), children, parentElement: null, ownerDocument: { defaultView: view, body: { children: [] } }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 2000, height: 2000 }) }
-  const frames = new Frames(link, host as unknown as HTMLElement, () => {}, () => false)
+  // The views that closed
+  const shut = new Set<string>()
+  const frames = new Frames(link, host as unknown as HTMLElement, () => {}, instance => shut.has(instance))
   const told: (string | null)[] = []
   // Each word to main with the number of the last press the page heard
   const seen: number[] = []
@@ -457,7 +459,7 @@ async function letIn(box: Rect | null = null) {
   // Main's answer to the page's last ask, the last press it pushed the one named, by default the last of all
   const answer = (n = presses) => frames.answered({ ask: asked.at(-1), n })
   const settle = () => vi.advanceTimersByTime(0)
-  return { frames, page, under, told, seen, moved, placed, view, move, press, element, second, body, note, title, shows, at, asked, thefts, human, answer, settle, used }
+  return { frames, page, under, told, seen, moved, placed, view, move, press, element, second, body, note, title, shows, shut, at, asked, thefts, human, answer, settle, used }
 }
 
 describe('what main is told as focus moves', () => {
@@ -562,6 +564,26 @@ describe('what main is told as focus moves', () => {
     expect(told).toEqual([url, null])
     expect(seen).toEqual([1, 2])
     press(note)
+    expect(told).toEqual([url, null])
+  })
+
+  // A view put away stands scaled in the queue. The page moves focus on only once everything is laid, and to nothing where it was
+  // in no frame, so the frame's hold ends as it is stood
+  it('tells main none let in as a let-in frame is stood to wait, before focus moves', async () => {
+    const { frames, told, at } = await letIn()
+    frames.showWaiting('v1', { left: 0, top: 0, width: 60, height: 80 }, 1)
+    expect([told, at()]).toEqual([[url, null], 'frame'])
+  })
+
+  it('lets a frame back from its wait take no focus by a press of before it, whose focus never came', async () => {
+    const { frames, told, press, move, note, element } = await letIn()
+    move(note)
+    // Its plugin keeps the press from moving focus, and the person puts the view away and back by keys, all within the grace
+    press()
+    frames.showWaiting('v1', { left: 0, top: 0, width: 60, height: 80 }, 1)
+    frames.place('kanban', 'v1', 'board', null)
+    move(element)
+    vi.advanceTimersByTime(100)
     expect(told).toEqual([url, null])
   })
 
@@ -1344,6 +1366,54 @@ describe('focus taken from the frame the human pressed last (EP-23.58)', () => {
     steals(made)
     expect(made.at()).toBe('title')
     ends(made, 'title')
+  })
+
+  // hetu's window made smaller leaves the view pressed no room, so it waits with nothing done by the human
+  it('goes to the title too once the view pressed waits for room, whose own frame gets nothing either', async () => {
+    // The frames here are plain objects, which lack what a frame that waits is drawn with
+    const waits = async () => {
+      vi.stubGlobal('HTMLElement', class {})
+      const made = await inSecond()
+      Object.assign(made.second, { classList: { add() {}, remove() {} } })
+      made.frames.showWaiting('w1', { left: 0, top: 0, width: 60, height: 80 }, 1)
+      expect(made.told.at(-1)).toBe(null)
+      return made
+    }
+    const made = await waits()
+    steals(made)
+    ends(made, 'title')
+    // Focus still in the frame that waits, as one that asks for it has it
+    const own = await waits()
+    vi.advanceTimersByTime(FOCUS_WATCH_MS)
+    own.answer()
+    vi.advanceTimersByTime(1000)
+    expect([own.at(), own.told.at(-1)]).toEqual(['title', null])
+    // The page rests focus on the title or on a control of the queue's as the view goes, and never in the note
+    const rested = await waits()
+    rested.move(rested.title, 'rest')
+    vi.advanceTimersByTime(100)
+    takes(rested)
+    ends(rested, 'title')
+    // Once the human typed since, what comes next is no longer meant for that view
+    const typed = await waits()
+    typed.move(typed.note, 'rest')
+    typed.human.acts++
+    vi.advanceTimersByTime(100)
+    takes(typed)
+    ends(typed, 'note')
+  })
+
+  // hetu made smaller hides the view at once, with no picture of it on the way, and the page rests focus on the title
+  it.each([['has no room', false], ['was closed by its plugin', true]])('goes to the title once the view pressed %s in the grid, and to the note in the columns as before', async (_what, closes) => {
+    for (const grid of [true, false]) {
+      const made = await inSecond()
+      if (closes) made.shut.add('w1')
+      made.frames.forget(new Set(['v1']), grid)
+      made.move(made.title, 'rest')
+      vi.advanceTimersByTime(100)
+      takes(made)
+      ends(made, grid ? 'title' : 'note')
+    }
   })
 
   it('goes to the title each time it is taken, whatever was typed there meanwhile, the second using the activation up', async () => {

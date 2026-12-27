@@ -7,6 +7,7 @@ const PARTS = '[data-grid-window], [data-grid-strip], [data-grid-divider]'
 // How far apart two stops of one row may stand, px
 const ROW = 8
 
+// Every stop there is, in the page's own order
 const stops = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(STOPS)].filter(each =>
   each.getAttribute('tabindex') !== '-1' && !each.matches(':disabled') && each.closest('[inert]') === null && each.checkVisibility({ visibilityProperty: true }))
 
@@ -38,13 +39,22 @@ export function tabStep(root: HTMLElement, back: boolean): HTMLElement | null {
   return to === undefined || (!staged(from) && !staged(to)) ? null : to
 }
 
-// Heard after everything else, so a note or a view that takes Tab itself keeps it
-export function watchTab(root: HTMLElement, over: () => boolean): void {
+// Round through what is live while something stands over the page, past the last stop to the first and never out to nothing
+function round(back: boolean): HTMLElement | null {
+  const all = stops()
+  const at = all.indexOf(document.activeElement as HTMLElement)
+  return all.at(at < 0 ? (back ? -1 : 0) : (at + (back ? -1 : 1)) % all.length) ?? null
+}
+
+// Heard after everything else, so a note or a view that takes Tab itself keeps it. over is whether the map or the open queue
+// stands over the page, and held whether focus is in a layer of the page's own over that, which has a Tab of its own
+export function watchTab(root: HTMLElement, over: () => boolean, held: () => boolean): void {
   window.addEventListener('keydown', event => {
-    if (event.key !== 'Tab' || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || over()) return
-    const to = tabStep(root, event.shiftKey)
+    if (event.key !== 'Tab' || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
+    if (over() && held()) return
+    const to = over() ? round(event.shiftKey) : tabStep(root, event.shiftKey)
     if (to === null) return
     event.preventDefault()
-    to.focus()
+    to.focus({ preventScroll: over() })
   })
 }

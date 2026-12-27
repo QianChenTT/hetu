@@ -2,8 +2,9 @@ import { ticketUrlOf } from '../../api/ids.ts'
 import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, OpenHold } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
+import type { Rect } from './drag.ts'
 import { LastPress } from './last-press.ts'
-import { type Laid, lay } from './lay.ts'
+import { type Laid, laidSize, lay, showWaiting, type Size } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
 import { placesOf } from './press-boxes.ts'
@@ -210,6 +211,8 @@ export class Frames {
   private lastPlaced: string | null = null
   // Told the URL main served the frame from once for each time it took focus on its own
   onTheft: ((url: string) => void) | null = null
+  // Told once a frame was taken out for loading anew, whose place may say so
+  onNavigated: (() => void) | null = null
   // Told to take focus from the frame holding it, or from the title where it rested. note gives it back to the note or
   // to the view a shortcut opened, wait rests it on the title while main's answer is late, and title leaves it there: with
   // a press in a frame the last thing the human did, whether that frame's focus came too late for it or another frame
@@ -564,11 +567,34 @@ export class Frames {
     if (held.element !== null) lay(held.element, held.box)
   }
 
-  // Frames not placed this time are hidden, and removed once their view closed or went down
-  forget(keep: ReadonlySet<string>): void {
+  // The frame of a view that waits, shown scaled in a box and inert. A let-in or a press that could still bring focus into it
+  // ends first, so main drops any key headed for it. The human's last press in it still counts, as it lets nothing in and only
+  // keeps what they type next out of the note. False with nothing of it to show, as it mounts none
+  showWaiting(instance: string, box: Rect, show: number): boolean {
+    const held = this.mounted.get(instance)
+    if (held?.element == null) return false
+    held.box = null
+    this.lastPress.waits(instance)
+    if (this.guard.letIn() === instance || this.guard.awaited() === instance) this.guard.left()
+    const stands = showWaiting(held.element, box, show)
+    this.reportLetIn()
+    return stands
+  }
+
+  // The size its frame was last laid at, null for a view with none, removed where it went for loading anew
+  laidSize(instance: string): Size | 'removed' | null {
+    if (this.navigated.has(instance)) return 'removed'
+    const element = this.mounted.get(instance)?.element ?? null
+    return element === null ? null : laidSize(element)
+  }
+
+  // Frames not placed this time are hidden, and removed once their view closed or went down. In the grid, where a view goes
+  // for want of room or by its plugin with nothing done by the human, what they type for it next stays out of the note
+  forget(keep: ReadonlySet<string>, inGrid: boolean): void {
     for (const instance of this.navigated) if (this.gone(instance)) this.navigated.delete(instance)
     for (const [instance, held] of this.mounted) {
       if (keep.has(instance)) continue
+      if (inGrid) this.lastPress.waits(instance)
       if (this.gone(instance)) this.remove(instance, false)
       else {
         held.box = null
@@ -630,6 +656,7 @@ export class Frames {
     const load = this.loads.loaded(instance)
     if (load === 'navigated') {
       this.remove(instance, true)
+      this.onNavigated?.()
       return
     }
     if (load !== 'port' || held.element?.contentWindow == null) return

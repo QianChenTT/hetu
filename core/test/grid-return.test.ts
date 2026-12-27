@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Arrangement, EDITOR, type Key, type Node, remembered, returnTo, shelve, type Size } from '../frontend/editor/layout/grid/index.ts'
+import { type Arrangement, EDITOR, type Key, type Node, regrow, remembered, returnTo, shelve, type Size } from '../frontend/editor/layout/grid/index.ts'
 import { lay } from '../frontend/editor/layout/grid/fit.ts'
 
 // Bringing a window back from the queue by best fit: each row is a layout, a view put away, what changed while it
@@ -66,5 +66,77 @@ describe('a window coming back from the queue', () => {
     expect(away(SPLIT, LINKS).shelf[0]!.was).toEqual({
       box: { x: 1020 / 1280, y: 0, width: 260 / 1280, height: 1 }, px: { width: 260, height: 775 }, beside: { left: [EDITOR, FOOT] }, tabs: [LINKS], shown: LINKS,
     })
+  })
+})
+
+describe('what a window that comes back costs', () => {
+  // 62 windows beside the note and the one that comes, the most a tree holds
+  const views = Array.from({ length: 63 }, (_, i) => `p/v${i}`)
+  const columns = Array.from({ length: 16 }, (_, i) => split('column', ...views.slice(i * 4, i * 4 + 4).map(leaf)))
+  const full = holding(split('row', ...columns, leaf(EDITOR)))
+
+  // Every fit asks each window's size, so the asks count the places tried and the work of each. With no cap on the places and the
+  // tabs tried they were about 337,000 and 19,500, and 567,000 where nothing takes it
+  it.each([[12000, 'placed', 150_000], [1440, 'joined', 14_000], [1440, 'stays', 200_000]])('is under so many asks of a size among 64 in a room %i wide, with every place to score', (width, how, most) => {
+    const room = { width, height: 900 }
+    let asks = 0
+    // One too wide for any window is tried as a tab of each near it
+    const small = (key: Key): Size => {
+      asks++
+      return how === 'stays' && key === 'p/v5' ? { width: { min: 20_000 } } : {}
+    }
+    const gone = shelve(full, 'p/v5')
+    const from = { ...gone, shelf: [{ key: 'p/v5', by: 'hand' as const }] }
+    const fitted = lay(from, small, room).fitted
+    const was = { box: { x: 0.1, y: 0.2, width: 0.05, height: 0.25 }, px: { width: 200, height: 220 }, beside: {}, tabs: ['p/v5'], shown: 'p/v5' }
+    asks = 0
+    expect(returnTo({ keys: ['p/v5'], shown: 'p/v5', side: 'left', was }, { arrangement: from, fitted, room, sizeOf: small, options: {} })).toMatchObject(how === 'stays' ? { ok: false } : { ok: true, how })
+    expect(asks).toBeLessThan(most)
+  })
+})
+
+describe('what a window that comes back costs while many wait', () => {
+  it('measures none among more windows than a page holds, however many wait', () => {
+    const views = Array.from({ length: 90 }, (_, i) => `p/v${i}`)
+    let asks = 0
+    const small = (): Size => {
+      asks++
+      return {}
+    }
+    const was = { box: { x: 0, y: 0, width: 0.1, height: 1 }, px: { width: 160, height: 900 }, beside: {}, tabs: [], shown: '' }
+    const shelf = views.map((key, i) => ({ key, by: 'hand' as const, place: { near: i === 0 ? EDITOR : views[i - 1]!, edge: 'right' as const }, was: { ...was, tabs: [key], shown: key } }))
+    const from = { ...holding(leaf(EDITOR)), shelf }
+    const room = { width: 20_000, height: 900 }
+    const fitted = lay(from, small, room).fitted
+    asks = 0
+    expect(returnTo({ keys: ['p/v0'], shown: 'p/v0', side: 'right', was: shelf[0]!.was }, { arrangement: from, fitted, room, sizeOf: small, options: {} })).toMatchObject({ ok: true })
+    // About 178,000, and twice that with all of them measured
+    expect(asks).toBeLessThan(250_000)
+  })
+
+  // Each step of a window made larger asks this of every view that waits, so a measure of all the others for each would stop hetu
+  it('measures none for the views that come back by themselves as hetu grows', () => {
+    const views = Array.from({ length: 40 }, (_, i) => `p/v${i}`)
+    let asks = 0
+    const wide = (key: Key): Size => {
+      asks++
+      return key === EDITOR ? { width: { min: 480 } } : { width: { min: 160 } }
+    }
+    const was = { box: { x: 0, y: 0, width: 0.1, height: 1 }, px: { width: 160, height: 900 }, beside: {}, tabs: [], shown: '' }
+    const shelf = views.map((key, i) => ({ key, by: 'room' as const, place: { near: i === 0 ? EDITOR : views[i - 1]!, edge: 'right' as const }, was: { ...was, tabs: [key], shown: key } }))
+    regrow({ ...holding(leaf(EDITOR)), shelf }, wide, { width: 500, height: 900 })
+    // About 700, and 7,000,000 with each measured
+    expect(asks).toBeLessThan(20_000)
+  })
+})
+
+describe('where a window stood, once what stood beside it moved', () => {
+  it('is its place no more on a side where none of those on screen is beside it, so every place is weighed', () => {
+    const between = away(holding(split('row', leaf(EDITOR), leaf(LINKS), leaf(FILES))), LINKS)
+    expect(back(between, LINKS)).toMatchObject({ ok: true, how: 'same-spot' })
+    // Files went to the note's other side since
+    expect(back({ ...between, root: split('row', leaf(FILES), leaf(EDITOR)) }, LINKS)).toMatchObject({ ok: true, how: 'placed' })
+    // One that waits too says nothing of the place
+    expect(back(away(between, FILES), LINKS)).toMatchObject({ ok: true, how: 'same-spot' })
   })
 })

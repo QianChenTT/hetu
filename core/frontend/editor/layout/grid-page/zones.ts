@@ -9,7 +9,8 @@ import type { Head } from './shapes.ts'
 export type Point = { x: number, y: number }
 export type Under = { target: Key | 'shelf', zone: Zone, at?: number, line?: Box }
 
-export type Drawn = { arrangement: Arrangement, fitted: Fitted, room: Room, notes: readonly string[], heads: ReadonlyMap<Key, Head>, cell: number }
+// column is how far the windows that wait stand left of the room on the map, 0 for none
+export type Drawn = { arrangement: Arrangement, fitted: Fitted, room: Room, notes: readonly string[], heads: ReadonlyMap<Key, Head>, cell: number, column: number }
 // What is dragged: whole with every tab of its window, away once it left its window or went further than a slip
 export type Dragged = { view: Key, whole: boolean, away: boolean }
 
@@ -56,6 +57,7 @@ function borderTakes(point: Point, { away, view }: Dragged, { arrangement, fitte
 // The tabs come before the border, or no tab of a window in the top row could be reached. null past the room's edge
 export function under(point: Point, dragged: Dragged, drawn: Drawn): Under | null {
   const { arrangement, fitted, room } = drawn
+  if (point.x < 0 && point.x >= -drawn.column && point.y >= 0 && point.y < room.height) return { target: 'shelf', zone: 'middle' }
   const tab = dragged.view === EDITOR ? null : tabsUnder(point, drawn)
   if (tab !== null) return tab
   const leaf = windowOf(arrangement.root, dragged.view)

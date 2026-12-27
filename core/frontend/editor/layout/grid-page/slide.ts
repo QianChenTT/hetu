@@ -7,6 +7,32 @@ import { alike, between, type Drawer, drawersOf, eased, FOLD_MS, OPEN_MS, opens,
 // step draws one frame and lays everything over it at once, so no frame of a plugin's trails its window
 export type Clock = { now(): number, frame(run: () => void): void, step(draw: () => void): void, reduced(): boolean }
 
+// What draws a frame after another for as long as something moves
+export class Ticker {
+  private ticking = false
+  private readonly clock: Clock
+  private readonly redraw: () => void
+  private readonly running: () => boolean
+
+  constructor(clock: Clock, redraw: () => void, running: () => boolean) {
+    this.clock = clock
+    this.redraw = redraw
+    this.running = running
+  }
+
+  start(): void {
+    if (this.ticking) return
+    this.ticking = true
+    this.clock.frame(this.tick)
+  }
+
+  private readonly tick = (): void => {
+    if (this.running()) this.clock.step(this.redraw)
+    this.ticking = this.running()
+    if (this.ticking) this.clock.frame(this.tick)
+  }
+}
+
 export type Frame = { fitted: Fitted, drawers: ReadonlyMap<Key, Drawer> }
 
 // The layout a pointer holds under some window's least: where its drag began and those windows
@@ -16,12 +42,11 @@ export class Slide {
   private motion: { from: Fitted, began: number, ms: number, centred: boolean } | null = null
 
   private readonly clock: Clock | undefined
-  private readonly redraw: () => void
-  private ticking = false
+  private readonly ticker: Ticker | null
 
   constructor(clock: Clock | undefined, redraw: () => void) {
     this.clock = clock
-    this.redraw = redraw
+    this.ticker = clock === undefined ? null : new Ticker(clock, redraw, () => this.running)
   }
 
   get running(): boolean {
@@ -38,19 +63,11 @@ export class Slide {
     const clock = this.clock
     if (clock === undefined || clock.reduced()) return
     this.motion = { from: shown, began: clock.now(), ms: 0, centred }
-    if (this.ticking) return
-    this.ticking = true
-    clock.frame(this.tick)
+    this.ticker?.start()
   }
 
   stop(): void {
     this.motion = null
-  }
-
-  private readonly tick = (): void => {
-    if (this.motion !== null) this.clock!.step(this.redraw)
-    this.ticking = this.motion !== null
-    if (this.ticking) this.clock!.frame(this.tick)
   }
 
   // What is drawn now: the fit, or part way to it while a motion runs, and the drawers of the windows closing or opening. A

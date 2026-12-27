@@ -192,13 +192,13 @@
 
 /* A drag has one cursor for the whole of it, by the mark on the page's root. Every frame keeps its place and takes no press
    meanwhile, so the pointer is never lost to one, and nothing is selected as it passes. The press itself takes theirs too, until its
-   button is up, and so do the map and the list behind `+n`. What is lifted over the page has the pointer by an id (shell.css), so
+   button is up, and so do the map, the open queue and the list behind `+n`. What is lifted over the page has the pointer by an id (shell.css), so
    each mark takes it by one as well. By a press or the list only the frames give it up, so a press on the note or a view under an
    open list still lands there */
 html[data-grid-drag] * { user-select: none; }
 
-html:is([data-grid-drag], [data-grid-mapped]) #editors > *,
-html:is([data-grid-drag], [data-grid-press], [data-grid-mapped], [data-grid-listing]) :is(iframe, #editors iframe) { pointer-events: none; }
+html:is([data-grid-drag], [data-grid-mapped], [data-grid-queueing]) #editors > *,
+html:is([data-grid-drag], [data-grid-press], [data-grid-mapped], [data-grid-queueing], [data-grid-listing]) :is(iframe, #editors iframe) { pointer-events: none; }
 
 html[data-grid-drag="row"] * { cursor: col-resize !important; }
 
@@ -275,7 +275,7 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-strip-side[data-grid-ghost] > button.grid-cap { width: calc(28px - var(--gl, 0px)); }
 
 /* The light on a closing window's moving edge, over every layer a plugin draws in */
-.grid-lights { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.grid-lights { position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
 
 .grid-light { position: absolute; }
 
@@ -312,6 +312,15 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-block[data-carried] { outline: 1px solid var(--i); outline-offset: -1px; }
 
 .grid-block[data-carried] :is(.grid-name, .grid-owner), .grid-block-line[data-carried] :is(.grid-name, .grid-owner) { color: var(--t40); }
+
+/* The windows that wait stand in a column of their own at the map's left, each a block with its owner under its name */
+.grid-map-queue { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; gap: 5px; box-sizing: border-box; padding: 0 5px 5px 0; overflow: hidden auto; }
+
+.grid-map-queue-said { flex: none; height: var(--R); padding: 0 1ch; line-height: var(--R); color: var(--t70); white-space: nowrap; }
+
+.grid-block-waits { position: relative; flex: none; }
+
+.grid-block-waits :is(.grid-name, .grid-owner:only-child) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* What the map's keys do, over the blank foot of the blocks and above a strip along the end */
 .grid-hint { position: absolute; bottom: calc(var(--R) + 3ch); left: 50%; translate: -50%; max-width: 100%; padding: 0 1ch; border: 1px solid var(--t14); background: var(--g); color: var(--t70); white-space: nowrap; pointer-events: none; }
@@ -375,3 +384,60 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .editor .cm-content { margin-left: var(--grid-text-left, auto); }
 
 @media (prefers-reduced-motion: reduce) { .grid-drop { transition: none; } }
+
+/* The queue. Behind it when open the page is blurred and darkened by a veil in the layer the views are laid in, and the views that
+   wait stand over that, scaled and inert */
+#editors > .grid-veil { inset: 0; z-index: 20; pointer-events: none; backdrop-filter: blur(6px) brightness(.45); }
+
+#editors > .grid-stood { z-index: 21; transform-origin: 0 0; background: var(--g); }
+
+.grid-lights[hidden] { display: none; }
+
+.grid-queue-layer { position: absolute; inset: 0; }
+
+.grid-queue-layer[data-open] { pointer-events: auto; }
+
+/* One waiting window, its outline at rest and its card when open, with a 1px line round the view that shows through. The cover
+   takes the pointer wherever that view is seen */
+.grid-queue-layer > .grid-card { position: absolute; display: block; overflow: visible; max-width: none; border-radius: 0; background: none !important; color: var(--i); outline: 1px solid var(--t40); outline-offset: 0; pointer-events: none; }
+
+.grid-queue-layer > .grid-card[data-cover] { pointer-events: auto; touch-action: none; }
+
+.grid-queue-layer > .grid-card[data-blank] { background: var(--ground) !important; }
+
+.grid-queue-layer > button::before, .grid-queue-layer > button[aria-haspopup]:not(.mark)::after, .grid-queue-layer > button::after { content: none; }
+
+.grid-queue-layer > button.grid-card:active { --g: var(--ground); --i: var(--ink); }
+
+.grid-queue-layer[data-open] > .grid-card:is(:hover, :focus-visible) { outline: 2px solid var(--i); }
+
+/* The name and owner over a card, in a column as wide as the wider of the card and the owner: on one line when both fit, else the
+   owner under the title. Only the title is cut */
+.grid-card > .grid-card-label { position: absolute; bottom: calc(100% + 3px); left: 0; display: flex; gap: 0 1ch; line-height: 20px; text-align: left; white-space: nowrap; pointer-events: none; }
+
+.grid-card > .grid-card-label[data-two] { flex-direction: column; }
+
+.grid-card-title { display: flex; flex: 0 1 auto; gap: 0 1ch; min-width: 0; height: 20px; }
+
+.grid-card-title > .grid-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--i); }
+
+.grid-card-label .grid-owner { flex: none; }
+
+/* In light the blurred page is a mid grey, which an owner's grey can't be read on */
+:root[data-theme="light"] .grid-card-label .grid-owner { color: var(--i); }
+
+.grid-card > .grid-card-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 1ch; white-space: normal; text-align: center; color: var(--t70); }
+
+/* Where a press on the card under the pointer or focus would put it */
+.grid-preview { position: absolute; z-index: 1; box-sizing: border-box; border: 1px dashed var(--i); pointer-events: none; }
+
+/* The outlines' one button, under them and the count, on the page's own ground with a line round it */
+.grid-queue-layer > button.grid-outlines { --g: var(--ground); --i: var(--ink); position: absolute; display: flex; align-items: flex-end; justify-content: center; max-width: none; border: 1px solid var(--t14); background: var(--g) !important; color: var(--t70); pointer-events: auto; }
+
+.grid-queue-layer > button.grid-outlines:is(:hover, :focus-visible) { border-color: var(--i); outline: none; color: var(--i); }
+
+.grid-queue-layer:has(> .grid-outlines:is(:hover, :focus-visible)) > .grid-card { outline-color: var(--i); }
+
+.grid-outlines:focus-visible > .grid-queue-count { text-decoration: underline; }
+
+.grid-queue-count { padding-bottom: 5px; line-height: 16px; }

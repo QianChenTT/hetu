@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import type { Key } from '../grid/index.ts'
 import { act, keepFocus, reaching, type Shown } from './drawing.ts'
 import { capFade, type Drawer } from './motion.ts'
+import { movedUnder } from './press.ts'
 import { sideStrip, type StripBox } from './strip.ts'
 import { fullName, ownerSaid, titleOf } from './words.ts'
 
@@ -18,7 +19,10 @@ export function Strip({ view, box, ghost, ...shown }: Shown & { view: Key, box: 
   const behind = state.behind.get(view) ?? 0
   const name = `Open ${fullName(owner, title)}${behind > 0 ? `, ${behind} more` : ''}`
   const open = ({ nativeEvent }: MouseEvent) => {
-    if (nativeEvent.isTrusted) act(shown, () => grid.open(view))
+    if (!nativeEvent.isTrusted) return
+    act(shown, () => grid.open(view))
+    // A key presses it with no pointer, whose next press is no second one
+    if (nativeEvent.detail > 0) movedUnder()
   }
   const kept = ghost !== undefined && (ghost.side === 'left' || ghost.side === 'top') ? 'flex-end' : 'flex-start'
   return (
