@@ -459,12 +459,12 @@ export class Notes extends DraftSpace {
   async reload(instance: string): Promise<void> {
     const note = this.opened.get(instance)
     while (note !== undefined && !note.gone && await this.keep(note)) {
-      const [moves, sent] = [this.moves.get(instance), this.reads.next()]
+      const [moves, number] = [this.moves.get(instance), this.reads.next()]
       const read = await this.read(note.path).catch((err: NoteRefused) => err)
       if (note.gone || this.moves.get(instance) !== moves) continue
       if (read instanceof NoteRefused) return void this.refused(note, read.code, read.reason)
-      const older = this.reads.crossed(instance, sent) || note.saving?.base === read.version
-      if (older || (note.dirty && note.kept !== note.changes) || !this.reads.handled(instance, sent)) {
+      const older = this.reads.crossed(instance, number) || note.saving?.base === read.version
+      if (older || (note.dirty && note.kept !== note.changes) || !this.reads.handled(instance, number)) {
         await this.sent.get(instance)
         continue
       }
