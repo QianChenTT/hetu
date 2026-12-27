@@ -62,7 +62,7 @@ describe('a change asked for while the log has failed', () => {
       { kind: 'devMode', plugin: 'alpha', on: false },
     ]
     for (const change of refused) {
-      expect(await code(pluginsManager.request(change, trusted)), JSON.stringify(change)).toBe('not-granted')
+      await expect(pluginsManager.request(change, trusted), JSON.stringify(change)).rejects.toEqual({ code: 'not-granted', reason: 'hetu-stopped' })
       expect(await code(pluginsManager.request(change, editor)), JSON.stringify(change)).toBe('not-granted')
     }
   })
@@ -228,7 +228,7 @@ describe('a change let on before the log failed applies nothing after (EP-29.18)
     ['a widening with the Confirms off', { confirmOff: true }, { kind: 'devMode', plugin: 'alpha', on: true }],
     ['a widening with the security view off', { off: ['security-view'] }, { kind: 'devMode', plugin: 'alpha', on: true }],
   ])('refuses %s that waited in the change queue', async (_name, switches, change) => {
-    let queued: Promise<string | null> = Promise.resolve(null)
+    let queued: Promise<unknown> = Promise.resolve(null)
     let land = () => {}
     const viewOff = switches.off !== undefined
     const { pluginsManager, dataDir, link } = await logFailed({ switches: viewOff ? {} : switches, meanwhile: async (made, raised) => {
@@ -238,11 +238,11 @@ describe('a change let on before the log failed applies nothing after (EP-29.18)
       await back.waits
       // The view goes off once the first request is held, which it holds
       if (viewOff) vi.spyOn(made.modules, 'securityView').mockReturnValue(null)
-      queued = code(made.pluginsManager.request(change, trusted))
+      queued = made.pluginsManager.request(change, trusted).then(() => null, (err: unknown) => err)
     } })
     const before = (await stateIn(dataDir)).switches
     land()
-    expect(await queued).toBe('not-granted')
+    expect(await queued).toEqual({ code: 'not-granted', reason: 'hetu-stopped' })
     expect((await stateIn(dataDir)).switches).toEqual(before)
     expect(link.events('security.applied')).toEqual([])
     // Only the Confirm it waited behind made one
