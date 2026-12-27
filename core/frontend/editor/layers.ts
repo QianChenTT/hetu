@@ -33,7 +33,7 @@ export type FramesLike = {
   // A waiting view's frame shown scaled in a box, inert. It mounts none, so it is false for a view never shown
   showWaiting(instance: string, box: Rect, show: number): boolean
   laidSize(instance: string): Size | 'removed' | null
-  forget(keep: ReadonlySet<string>): void
+  forget(keep: ReadonlySet<string>, inGrid: boolean): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
 }
@@ -293,7 +293,7 @@ export class Layers {
     if (!moving) for (const held of this.ui.views.all()) this.ui.views.shown(held.instance, held.down ? null : sizeOf(shown.get(held.instance)))
     const after = this.shownViews()
     const shownSetChanged = before.size !== after.size || [...after].some(instance => !before.has(instance))
-    this.frames?.forget(framed)
+    this.frames?.forget(framed, windows?.waitingSeen !== undefined)
 
     // Editors over their boxes. The first placeholder for an instance wins
     const placed = new Map<string, Rect>()

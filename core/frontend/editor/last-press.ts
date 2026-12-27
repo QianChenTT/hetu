@@ -44,7 +44,8 @@ export class LastPress {
     return !press.reached
   }
 
-  // The frame waits off the screen from now on and can hold no focus, so focus it takes is no more its own than another's
+  // The frame went off the screen with nothing done by the human and can hold no focus. What the page rests focus on then does
+  // not end the press, and focus the frame takes is no more its own than another's
   waits(instance: string): void {
     if (this.press?.instance === instance) this.press.reached = false
   }

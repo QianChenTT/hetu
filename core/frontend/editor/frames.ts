@@ -588,11 +588,13 @@ export class Frames {
     return element === null ? null : laidSize(element)
   }
 
-  // Frames not placed this time are hidden, and removed once their view closed or went down
-  forget(keep: ReadonlySet<string>): void {
+  // Frames not placed this time are hidden, and removed once their view closed or went down. In the grid, where a view goes
+  // for want of room or by its plugin with nothing done by the human, what they type for it next stays out of the note
+  forget(keep: ReadonlySet<string>, inGrid: boolean): void {
     for (const instance of this.navigated) if (this.gone(instance)) this.navigated.delete(instance)
     for (const [instance, held] of this.mounted) {
       if (keep.has(instance)) continue
+      if (inGrid) this.lastPress.waits(instance)
       if (this.gone(instance)) this.remove(instance, false)
       else {
         held.box = null
