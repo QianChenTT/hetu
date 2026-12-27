@@ -232,7 +232,7 @@ describe('closing a note\'s tab', () => {
     await tabs.close('n2')
     expect(store.snapshot().closed).toBeNull()
     // The notice of a refused save says it too, and one whose text is kept says nothing the word would hide
-    for (const [notice, closed] of [[{ kind: 'stale', unkept: true }, null], [{ kind: 'locked', unkept: true }, null], [{ kind: 'stale' }, word]] as const) {
+    for (const [notice, closed] of [[{ kind: 'stale', unkept: true }, null], [{ kind: 'locked', unkept: true }, null], [{ kind: 'outside', unkept: true }, null], [{ kind: 'stale' }, word], [{ kind: 'outside' }, word]] as const) {
       store.setNotice({ ...notice, instance: 'n2', path: 'b.md' })
       store.setClosed(word)
       await tabs.close('n2')

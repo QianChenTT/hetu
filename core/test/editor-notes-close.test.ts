@@ -526,6 +526,36 @@ describe('a closed tab\'s note opened again', () => {
     expect(JSON.stringify([...space.values()])).not.toContain('a typed')
   })
 
+  // The path changes at once and the drafts' keys in the tab's next step, so a draft read in between is still the old path's
+  it('is offered before a newer draft though the note moves while it is looked for', async () => {
+    const made = started()
+    const { notes, core, disk, type, told } = made
+    const a = await gone(made, 'a typed')
+    const was = await closed(made, a)
+    disk.set('a.md', 'new')
+    const b = await notes.open('a.md')
+    type(b, 'new typed')
+    await made.close(b)
+    const get = core.answers['storage.get']!
+    const before = told.length
+    let moved = false
+    core.answers['storage.get'] = (args, sent) => {
+      if (!moved && told.length > before && (args as { key: string }).key === keyOf('a.md')) {
+        moved = true
+        disk.set('b.md', disk.get('a.md')!)
+        disk.delete('a.md')
+        core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+      }
+      return get(args, sent)
+    }
+    const again = await notes.openClosed(was)
+    await turns()
+    expect(moved).toBe(true)
+    expect(notes.opened.get(again)).toMatchObject({ path: 'b.md', gone: false, draft: { text: 'a typed', path: 'b.md' } })
+    await notes.discard(again)
+    expect(notes.opened.get(again)!.draft?.text).toBe('new typed')
+  })
+
   it.each([['a link to another note', 'b.md'], ['a rename of its case only', 'A.md']])('opens gone with its draft offered when the path is %s by now', async (_name, now) => {
     for (const open of [false, true]) {
       const made = started({ 'a.md': 'a', [now]: 'other' })
