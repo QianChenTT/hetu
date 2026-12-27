@@ -1,7 +1,9 @@
 import { keyName } from '../../api/keys.ts'
-import { FOCUS_HOLD_MS } from './frames.ts'
 
 // What counts as the human doing something else since a gesture that opens a note, which keeps focus where it is
+
+// How long an open waits for main's push of a press made by then
+export const PRESS_PUSH_MS = 50
 
 // A key going down that is an act. A held Enter's repeats in a one line input type nothing there and are the Enter
 // already counted
@@ -32,7 +34,7 @@ export function keepHeldKey(): void {
 // they had acted. Read once main's push of a press made by now has had its time to come. A key held since the gesture
 // is kept from the note
 export async function placeSince(acts: () => number, since: number): Promise<'focus' | 'stay'> {
-  await new Promise(resolve => setTimeout(resolve, FOCUS_HOLD_MS))
+  await new Promise(resolve => setTimeout(resolve, PRESS_PUSH_MS))
   if (acts() !== since) return 'stay'
   keepHeldKey()
   return 'focus'
