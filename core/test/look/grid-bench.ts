@@ -73,15 +73,18 @@ export function gridBench() {
       await settled()
     },
     windows: () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-grid-window]')].map(each => each.dataset.gridWindow)),
-    // What holds focus: a tab, a window, a strip, a divider, the note, the title in the bar, or the page's body
+    // What holds focus: a tab, a window, a strip, a divider, the queue's control or a card in it, the note, the title in the bar,
+    // or the page's body
     focus: () => page.evaluate(() => {
       const active = document.activeElement as HTMLElement
-      const { gridTab, gridWindow, gridDivider } = active.dataset
+      const { gridTab, gridWindow, gridDivider, gridQueue, gridQueued } = active.dataset
       const strip = active.closest<HTMLElement>('[data-grid-strip]')?.dataset.gridStrip
       if (gridTab !== undefined) return `tab ${gridTab}`
       if (gridWindow !== undefined) return `window ${gridWindow}`
       if (strip !== undefined) return `strip ${strip}`
       if (gridDivider !== undefined) return `divider ${gridDivider}`
+      if (gridQueue !== undefined) return 'queue'
+      if (gridQueued !== undefined) return `card ${gridQueued}`
       return active.closest('.editor') !== null ? 'note' : active.id === 'title' ? 'title' : active.localName
     }),
     // The note's lines, an empty one too
