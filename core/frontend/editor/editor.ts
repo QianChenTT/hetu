@@ -15,6 +15,7 @@ import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
 import { buried, drawMarks, hullsOf } from './marks.ts'
 import { nativeStyle } from './native-style.ts'
 import type { Editors } from './note-types.ts'
+import { RowView } from './row-moves.ts'
 import type { EditorStore } from './store.ts'
 import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
@@ -309,7 +310,7 @@ export class EditorViews implements Editors {
     // A note saved with CRLF keeps it: CodeMirror counts a line break as one place whichever it is
     const separator: Extension = text.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : []
     let instance: Instance | null = null
-    const view = new EditorView({
+    const view = new RowView({
       parent: element,
       state: EditorState.create({
         doc: text,

@@ -509,6 +509,9 @@ export function removeTo(state: EditorState, sets: Sets, forward: boolean, reach
 
 const setsOf = (view: EditorView): Sets => view.state.facet(hiddenText).map(read => read(view))
 
+// Where a caret put at pos rests in the view, up for one that travelled up to it
+export const restingPlace = (view: EditorView, pos: number, up: boolean): number => restAt(view.state, setsOf(view), pos, up)
+
 // A rule on a key, never during an IME composition. The key is taken even when the rule changes nothing, so no command
 // of CodeMirror's takes hidden text in its place
 function bound(rule: (state: EditorState, sets: Sets) => TransactionSpec | null): (view: EditorView) => boolean {
