@@ -6,13 +6,15 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Frame, Locator, Page } from 'playwright'
 import { readFocus, type Focus } from './input.ts'
+import { namePattern } from '../drawn-name.ts'
 import { CORE_ANSWER } from '../waits.ts'
 import type { Instance } from './instance.ts'
 
 // Each open note's editor: whether the editors hold it current, whether the layout laid it on screen, whether focus is
 // in it and its text as CodeMirror holds it, null when CodeMirror's view couldn't be found from its element
 export type Editor = { instance: string, current: boolean, shown: boolean, focused: boolean, text: string | null }
-// A tab's text and its title attribute, which the page sets from one value, so only the text is compared
+// A tab's words as they are compared and its title attribute. A note's words are its path from the title, with what the
+// tab draws added where that is no name of the path
 export type Tab = { instance: string, text: string, title: string }
 export type Row = { path: string, folder: boolean, expanded: boolean, selected: boolean }
 // The Files view: whether its frame is on screen and its rows, null with a problem when they can't be read
@@ -44,7 +46,17 @@ export type Disagreement = { places: [string, string], values: [unknown, unknown
 
 // The editor window's own places in one read of its page, so they are read at one moment. On screen means the browser
 // would draw it, by checkVisibility, whatever hides it
-export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() => {
+export const readPage = async (editor: Pick<Page, 'evaluate'>) => {
+  const page = await inPage(editor)
+  return { ...page, tabs: page.tabs.map(named) }
+}
+
+function named({ drawn, ...tab }: Tab & { drawn: string | null }): Tab {
+  if (drawn === null || namePattern(tab.title).test(drawn)) return tab
+  return { ...tab, text: `${tab.text} [draws "${drawn}"]` }
+}
+
+const inPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() => {
   const all = (selector: string, under: ParentNode = document) => [...under.querySelectorAll<HTMLElement>(selector)]
   const seen = (element: HTMLElement | null) => element !== null && element.checkVisibility()
   // CodeMirror's view from its content element, as its own findFromDOM finds it, in this version and the one before
@@ -67,7 +79,18 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
       instance: element.dataset.hetuEditor!, current: element.hasAttribute('data-hetu-current'), shown: seen(element),
       focused: element.contains(document.activeElement), text: textOf(element),
     })),
-    tabs: all('[data-hetu-tab]').map(element => ({ instance: element.dataset.hetuTab!, text: element.textContent ?? '', title: element.title })),
+    // A note's tab reads as its note's path, which its title holds whole, and (unsaved) where it says so, a GONE tab saying
+    // it by its mark on the element. A view's tab reads as it is drawn
+    tabs: all('[data-hetu-tab]').map(element => {
+      const instance = element.dataset.hetuTab!
+      const mark = element.querySelector('.tab-mark')?.textContent
+      const unsaved = mark === 'unsaved' || (mark === 'GONE' && element.dataset.unsaved !== undefined)
+      const view = instance.startsWith('v')
+      return {
+        instance, text: view ? element.textContent ?? '' : `${element.title}${unsaved ? ' (unsaved)' : ''}`, title: element.title,
+        drawn: view ? null : element.querySelector('.tab-name')?.textContent ?? '',
+      }
+    }),
     menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').filter(row => row.dataset.hetuMenuItem === undefined).map(row => [row.dataset.hetuMenuView!, keptOf(row)])) : null,
     drawer: all('div[data-hetu-view]').map(root => ({
       owner: root.dataset.hetuOwner!, instance: root.dataset.hetuView!, shown: seen(root),

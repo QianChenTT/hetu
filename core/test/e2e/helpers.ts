@@ -9,6 +9,7 @@ import { defaultSwitches, StateStore, type Switches } from '../../backend/boot/s
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { quiet, standIns } from '../drive.ts'
 import { assertBuilt } from './built.ts'
+import { namePattern } from '../drawn-name.ts'
 import { pollUntil } from '../poll-until.ts'
 import { APP_STARTED, SETTLED, WINDOW_PAINTED } from '../waits.ts'
 
@@ -65,6 +66,18 @@ export async function writeOpener(dataDir: string): Promise<void> {
     { type: 'events.subscribe' as const, topics: ['luoshu.changed', 'luoshu.outside'] },
   ]
   await addPlugin(dataDir, OPENER_ID, { capabilities: granted, views: { notes: { title: 'Notes', kind: 'view' } } }, { 'worker.js': openerBuilt }, { granted })
+}
+
+// A note's tab, found by its note's path, which its title holds whole. Found only while the tab draws that note's name
+export const noteTab = (editor: Page, notePath: string) =>
+  editor.locator(`#editors [data-hetu-tab^="n"][title="${notePath}"]`).filter({ has: editor.locator('.tab-name', { hasText: namePattern(notePath) }) })
+
+// Each note tab as its note's path, with (unsaved) where the tab says it. What the tab draws is added where that is no name of the path
+export async function noteTabTexts(editor: Page): Promise<string[]> {
+  const tabs = await editor.locator('[data-hetu-tab^="n"]').evaluateAll(found => found.map(tab => ({
+    path: (tab as HTMLElement).title, drawn: tab.querySelector('.tab-name')?.textContent ?? '', mark: tab.querySelector('.tab-mark')?.textContent,
+  })))
+  return tabs.map(({ path, drawn, mark }) => `${path}${namePattern(path).test(drawn) ? '' : ` [draws "${drawn}"]`}${mark === 'unsaved' ? ' (unsaved)' : ''}`)
 }
 
 // Opens a note through the opener's row, a click as the human makes, then waits for it in the bar

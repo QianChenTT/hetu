@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StateStore } from '../../backend/boot/state.ts'
-import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, pageAt, repo, setUp, temp, until, writeOpener } from './helpers.ts'
+import { cleanup, dataWith, editorPage, exited, launch, logged, openByHand, pageAt, repo, setUp, temp, until, writeOpener, noteTab as tab } from './helpers.ts'
 import { ask, openTrusted } from '../drive.ts'
 
 afterEach(cleanup)
@@ -206,7 +206,6 @@ async function noted(names = ['Plans/One.md', 'two.md.md']) {
   return { app, editor: await editorPage(app), dataDir }
 }
 const note = (editor: Page) => editor.locator('.editor:not([hidden]) .cm-content')
-const tab = (editor: Page, name: string) => editor.locator('[data-hetu-tab^="n"]', { hasText: name })
 const osTitle = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
   BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'hetu://editor/')!.getTitle())
 

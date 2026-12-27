@@ -85,7 +85,7 @@ export function columnViews(arrangement: Arrangement, views: readonly LayoutView
 const border = '1px solid var(--hetu-color-border)'
 const tabStrip = {
   display: 'flex', 'flex-direction': 'row', height: '28px', 'min-height': '28px', overflow: 'hidden',
-  'background-color': 'var(--hetu-color-surface)', 'border-bottom': border,
+  'border-bottom': border,
 }
 const tabStyle = (active: boolean) => ({
   display: 'flex', 'min-width': '0', width: '160px', 'max-width': '200px',

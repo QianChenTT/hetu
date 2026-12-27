@@ -6,7 +6,7 @@ import type { Capability } from '../../api/capabilities.ts'
 import { DRAFT_GRACE_CAP_MS, HIDE_WITHIN_MS } from '../../backend/runtime/quit.ts'
 import { isAnyDraft, isKeptDraft } from '../draft-files.ts'
 import { openTrusted } from '../drive.ts'
-import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker } from './helpers.ts'
+import { cleanup, editorPage, events, exited, launch, logged, openByHand, pageAt, slowWrites, temp, tick, until, visibleWindows, writeOpener, addPlugin, builtWorker, dataWithNotes, pluginWorker, noteTab, noteTabTexts } from './helpers.ts'
 
 afterEach(cleanup)
 
@@ -57,7 +57,7 @@ async function started(notes: Record<string, string>) {
 
 const shown = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('.editor:not([hidden]) .cm-content')
 const title = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('#title').innerText()
-const tabs = (editor: Awaited<ReturnType<typeof editorPage>>) => editor.locator('[data-hetu-tab^="n"]').allInnerTexts()
+const tabs = noteTabTexts
 
 // A wait on the note bar's words, which says what the bar read and what the app logged when it ran out, since a red on a
 // runner leaves nothing else to tell a draft never offered from one offered and replaced
@@ -218,7 +218,7 @@ describe('the notes holding drafts at a start', () => {
     await until(async () => (await editor.locator('#note-text').innerText()).startsWith('A draft of this note'))
     expect(await editor.evaluate(() => document.activeElement?.closest('.cm-editor') ?? null)).toBe(null)
     for (const [name, text, as] of [['a.md', 'alpha', 'alpha one'], ['b.md', 'beta', 'beta two']] as const) {
-      await editor.locator('[data-hetu-tab^="n"]', { hasText: name }).click()
+      await noteTab(editor, name).click()
       await until(async () => (await title(editor)) === name && (await shown(editor).innerText()) === text, `the title to be ${name} and the shown text to be ${text}`)
       expect(await editor.getByRole('button', { name: 'Discard' }).isVisible()).toBe(true)
       await editor.getByRole('button', { name: 'Restore' }).click()
