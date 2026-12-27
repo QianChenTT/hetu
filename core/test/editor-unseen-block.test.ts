@@ -250,9 +250,9 @@ describe('what the browser is left to do itself', () => {
     expect(await left(...BREAK, 'insertFromYank')).toBe(false)
   })
 
-  it('a delete at the caret, another kind of input and text over lines with nothing hidden', async () => {
+  it('a delete at a caret with nothing hidden near, another kind of input and text over lines with nothing hidden', async () => {
     expect(await left('ab\ncd', 1, 4)).toBe(true)
-    expect(await left(CODE, END, END, 'deleteContentBackward')).toBe(true)
+    expect(await left('ab\ncd', 4, 4, 'deleteContentBackward')).toBe(true)
     expect(await left(...BREAK, 'insertReplacementText')).toBe(true)
   })
 

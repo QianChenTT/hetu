@@ -34,9 +34,26 @@ export const NO_RETRY = [
   'test/e2e/storage.test.ts',
 ]
 
+// The e2e files the packed run leaves out, each with why it can't differ there. npm run test:e2e runs every file and so
+// does the packed run but for these, so a new file runs in both until it is named here. What a packed build differs in:
+// main.js, the preloads and the pages are read from inside app.asar, one constant in main.js says it is packaged, which
+// only moves the install folder and where the door is read from, the executable is hetu's own and its fuses are flipped.
+// The pages and preloads hold the same bytes in both. A file that tests any of that stays in both runs: starts and
+// quits, workers and utility processes, frames, pictures and files served, a save as what is tested, the trusted window
+// or an install. A file with one such case stays whole and so does a file of NO_RETRY
+export const NOT_PACKED: Readonly<Record<string, string>> = {
+  'test/e2e/tables.test.ts': 'how the editor page draws a table over its Markdown and what a click, a key, a copy and an IME do there, and which marks of a hostile plugin it refuses, all in the page',
+  'test/e2e/hidden-line.test.ts': 'where the editor page puts the caret and a key beside a line hidden whole, by the Edit menu too, whose code is the same in both, a save made to read the text back',
+  'test/e2e/task-boxes.test.ts': 'how the editor page draws a box over a task and what a click, a key and an IME do there, which marks of a hostile plugin it refuses and which plugin it names for a change, all in the page',
+  'test/e2e/crafted-note.test.ts': 'the limits of the editor page\'s parser on notes made to stop it, a save made to read the text back',
+  'test/e2e/rows.test.ts': 'which rows of a plugin\'s list the editor page draws on a scroll, a resize and a redraw',
+}
+const packed = process.env.HETU_E2E_APP !== undefined
+
 // Each test starts the built app, so one file at a time with room for Electron to start. On CI a failed test runs once
 // more and each retry is logged by name (retry-log.ts), a local run never retries. The packaged run
-// (scripts/e2e-packaged.ts, npm run test:e2e:packaged) uses this config too, so it retries the same way
+// (scripts/e2e-packaged.ts, npm run test:e2e:packaged) uses this config too, so it retries the same way, and leaves out
+// NOT_PACKED
 export default defineConfig({
   test: {
     // Builds hetu once a run, before any test. A project doesn't inherit a root globalSetup, so it runs once
@@ -52,7 +69,7 @@ export default defineConfig({
         test: {
           name: 'retried',
           include: ['test/e2e/**/*.test.ts'],
-          exclude: [...configDefaults.exclude, ...NO_RETRY],
+          exclude: [...configDefaults.exclude, ...NO_RETRY, ...(packed ? Object.keys(NOT_PACKED) : [])],
           retry: onCi(process.env) ? 1 : 0,
         },
       },

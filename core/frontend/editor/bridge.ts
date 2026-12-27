@@ -36,7 +36,8 @@ export type Instance = {
   // Whether the human composes with an input method in the note's view, from the composition's start
   composing(): boolean
   // A plugin's edit as one transaction, kept apart in undo, with the cursor it places. The page's update then pushes it
-  // to versions
+  // to versions. text() has it at once. With no cursor placed, the marks may be drawn on it and the caret settled only by
+  // the next frame, as setMarks draws
   apply(changes: ChangeSet, plugin: string, selection?: { anchor: number, head: number }): void
   // Replaces the owner's set of that name, drawn by the next frame, or by a timer when none comes. Until then text() and
   // selection() go by those drawn
