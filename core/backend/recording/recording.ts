@@ -95,20 +95,35 @@ class Recorder implements Recording {
     return oldest !== null && this.clock() - oldest >= this.options.limit('logFailMs')
   }
 
+  // What still waits then gets one more look at the log's file, since a folder mended a moment ago is refused until the
+  // log's own wait ends and close drops what waits. None after close, so a disk that stays broken costs a quit one look,
+  // and none with recording off, whose switch wrote the last record
   async flush(): Promise<void> {
+    await this.writeWaiting()
+    if (this.closed || this.options.off() || this.waiting === 0) return
+    this.options.log.lookAgain?.()
+    await this.writeWaiting()
+  }
+
+  private async writeWaiting(): Promise<void> {
     await this.writer.flush()
     await this.lane.flush()
   }
 
+  private get waiting(): number {
+    return this.queue.size + this.lane.waiting
+  }
+
+  // Without the look a flush takes, which is the quit's alone
   async drain(ms: number): Promise<number> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<void>(resolve => {
       timer = setTimeout(resolve, ms)
     })
-    await Promise.race([this.flush(), deadline])
+    await Promise.race([this.writeWaiting(), deadline])
     clearTimeout(timer)
     this.paused = true
-    return this.queue.size + this.lane.waiting
+    return this.waiting
   }
 
   // Recording didn't go off after a drain, so the writer goes on
