@@ -61,6 +61,15 @@ const passedOn = (err: unknown, denied: ProviderRefusal | null): unknown =>
   denied !== null && typeof err === 'object' && err !== null && !(err instanceof Error) && (err as ProviderRefusal).code === 'not-granted' ? denied : err
 // Windows and macOS compare names without case, so hetu's own folders are found in any spelling there
 const fold = process.platform === 'win32' || process.platform === 'darwin' ? (name: string) => name.toLowerCase() : (name: string) => name
+// The stamps after a move, the from end's going first, so a rename in place that only changed case ends stamped under its
+// one folded name. A file that wasn't as last seen, as after an outside save the watcher waits to tell, stays unknown at
+// the to end, so the watcher tells it there as it tells any
+function movedOn(known: Map<string, string>, from: string, to: string, stamp: string): void {
+  const seen = known.get(fold(from)) === stamp
+  known.delete(fold(from))
+  if (seen) known.set(fold(to), stamp)
+  else known.delete(fold(to))
+}
 const within = (folder: string, target: string) => {
   const [inside, outer] = [fold(target), fold(folder)]
   return inside === outer || inside.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep)
@@ -464,11 +473,8 @@ export function createLuoshu(options: LuoshuOptions = {}): Luoshu {
       await syncDir(path.dirname(from.absolute))
       await syncDir(path.dirname(to.absolute))
       own.delete(from.key)
-      // In this order, so a rename in place that only changed case ends stamped under its one folded name. The to end
-      // is stamped as the file was looked at, which a link and a rename leave as it is, so a save by another program
-      // right after the landing is still told outside
-      void stamped(from.relative, null)
-      void stamped(to.relative, stampFrom(there))
+      // As the file was looked at, which a link and a rename leave as it is, so an outside save after this is still told
+      void stamps.then(known => movedOn(known, from.relative, to.relative, stampFrom(there)))
       publish('changed', from.relative)
       publish('changed', to.relative, { from: from.relative })
     })
