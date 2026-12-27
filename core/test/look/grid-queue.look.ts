@@ -586,7 +586,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the queue on the bench, over a frame th
       window.focus()
       document.querySelector('input')!.focus()
       const took = document.hasFocus()
-      for (let i = 0; i < 100 && document.hasFocus(); i++) await new Promise(done => setTimeout(done, 10))
+      for (let i = 0; i < 100 && document.hasFocus(); i++) await new Promise(done => setTimeout(done, 10)) // The step it looks again at, up to a second in all, as it ends once focus is gone
       return { before, took, has: document.hasFocus(), after: may() }
     })
     expect(told).toEqual({ before: true, took: true, has: false, after: false })
