@@ -119,6 +119,34 @@ const flush = async () => {
   await vi.advanceTimersByTimeAsync(0)
 }
 
+// Called in a describe, follows the hashes of the draft keys through its tests: those under way and how many began. They
+// run on another thread, so on a slow machine one can outlast any count of turns. What it returns waits until every step
+// under way ended: the turns go by with no hash under way and none begun. Not keepAll, which would write each tab's text
+// again
+function hashesSettled(): () => Promise<void> {
+  const hashing = new Set<Promise<unknown>>()
+  let begun = 0
+  beforeEach(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
+      const hash = digest(...args)
+      begun++
+      hashing.add(hash)
+      return hash.finally(() => hashing.delete(hash))
+    })
+  })
+  afterEach(() => {
+    vi.mocked(crypto.subtle.digest).mockRestore()
+  })
+  return async () => {
+    for (let before = -1; before !== begun;) {
+      before = begun
+      await Promise.all(hashing)
+      for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+}
+
 describe('a draft key', () => {
   it('is draft and the first 56 hex digits of the SHA-256 of the path, a storage key', async () => {
     expect(await draftKey('notes/a.md')).toBe(keyOf('notes/a.md'))
@@ -1037,32 +1065,7 @@ describe('a note moved or removed by hetu', () => {
 describe('the unsaved text of a gone tab', () => {
   type Window = ReturnType<typeof started>
 
-  // The hashes of the draft keys under way and how many began. They run on another thread, so on a slow machine one can
-  // outlast any count of turns
-  const hashing = new Set<Promise<unknown>>()
-  let begun = 0
-  beforeEach(() => {
-    const digest = crypto.subtle.digest.bind(crypto.subtle)
-    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
-      const hash = digest(...args)
-      begun++
-      hashing.add(hash)
-      return hash.finally(() => hashing.delete(hash))
-    })
-  })
-  afterEach(() => {
-    vi.mocked(crypto.subtle.digest).mockRestore()
-  })
-
-  // Every step under way ended: the turns go by with no hash under way and none begun. Not keepAll, which would write
-  // each tab's text again
-  async function settled() {
-    for (let before = -1; before !== begun;) {
-      before = begun
-      await Promise.all(hashing)
-      for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
-    }
-  }
+  const settled = hashesSettled()
 
   async function typed({ notes, views, clock }: Window, instance: string, text: string, at: number) {
     clock.at = at
@@ -4279,6 +4282,8 @@ describe('a save refused after a Reload took the file\'s text', () => {
 
 // EP-19.64: a read made before hetu's own save reached the file holds older text, however the two are answered
 describe('a Reload that crosses a save of hetu\'s own', () => {
+  const settled = hashesSettled()
+
   // 'one' typed. disk lets the oldest write waiting reach the file and answer it, and reads answer in their own time
   async function crossing() {
     const window = started()
@@ -4305,13 +4310,13 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     }
     const next = async (kind: keyof typeof queue) => {
       queue[kind].shift()!()
-      await flush()
+      await settled()
     }
     // Everything still held let go, in turn, with what that brings
     const rest = async () => {
       for (let n = 0; n < 20; n++) {
         for (const kind of ['writes', 'answers', 'reads'] as const) while (queue[kind].length > 0) await next(kind)
-        await flush()
+        await settled()
       }
     }
     return { ...window, instance, type, queue, next, rest }
@@ -4328,9 +4333,9 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, instance, next, rest } = made
     const saves = [notes.save(instance), notes.save(instance)]
-    await flush()
+    await settled()
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('reads')
     expect(made.views.texts.get(instance)).toBe('one')
     // It asks for nothing more until the save is answered
@@ -4345,14 +4350,14 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, instance, queue, next, rest } = made
     const saved = notes.save(instance)
-    await flush()
+    await settled()
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('writes')
     queue.answers.shift()!()
     for (let n = 0; n < steps; n++) await Promise.resolve()
     queue.reads.shift()!()
-    await flush()
+    await settled()
     await rest()
     await reloaded
     expect(await saved).toBe('saved')
@@ -4363,14 +4368,14 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, instance, queue, next, rest } = made
     const saves = [notes.save(instance), notes.save(instance)]
-    await flush()
+    await settled()
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('writes')
     queue.reads.shift()!()
     for (let n = 0; n < steps; n++) await Promise.resolve()
     queue.answers.shift()!()
-    await flush()
+    await settled()
     await rest()
     await reloaded
     await Promise.all(saves)
@@ -4381,10 +4386,10 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, views, instance, saveOutside, next, rest } = made
     const saved = notes.save(instance)
-    await flush()
+    await settled()
     saveOutside('a.md', 'theirs')
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('reads')
     await reloaded
     expect(views.texts.get(instance)).toBe('theirs')
@@ -4398,7 +4403,7 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const { notes, core, views, space, instance, type, saveOutside, next, rest } = made
     saveOutside('a.md', 'theirs')
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     // One draft write under way and one more waiting behind it as the Reload takes the text
     const set = core.answers['storage.set']!
     const gate = Promise.withResolvers<void>()
@@ -4407,12 +4412,12 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
       return set(args, sent)
     }
     const kept = [notes.keepAll(), notes.keepAll()]
-    await flush()
+    await settled()
     await next('reads')
     expect(views.texts.get(instance)).toBe('theirs')
     type('theirs and more')
     gate.resolve()
-    await flush()
+    await settled()
     await rest()
     await Promise.all([reloaded, ...kept])
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
@@ -4427,12 +4432,12 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     files.set('b.md', files.get('a.md')!)
     files.set('a.md', { text: 'another note', version: 'v-another note' })
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     const read = made.queue.reads.shift()!
     core.event('luoshu.changed', 'b.md', { from: 'a.md' })
-    await flush()
+    await settled()
     read()
-    await flush()
+    await settled()
     await rest()
     await reloaded
     expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', dirty: false, version: 'v-note a' })
@@ -4444,11 +4449,11 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const { notes, core, files, store, instance, rest } = made
     files.delete('a.md')
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     core.event('luoshu.outside', 'a.md')
-    await flush()
+    await settled()
     made.queue.reads.pop()!()
-    await flush()
+    await settled()
     expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
     await rest()
     await reloaded
@@ -4459,13 +4464,13 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, core, files, views, instance, rest } = made
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     files.delete('a.md')
     core.event('luoshu.outside', 'a.md')
-    await flush()
+    await settled()
     // The newest read says the note is gone, then the Reload's older one answers
     made.queue.reads.pop()!()
-    await flush()
+    await settled()
     expect(notes.opened.get(instance)).toMatchObject({ gone: true })
     await rest()
     await reloaded
@@ -4476,6 +4481,8 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
 
 // EP-19.81: the tab's draft work reads its keys for the path they are for, however many moves came while it waited
 describe('a note moved while its draft work waits', () => {
+  const settled = hashesSettled()
+
   // 'first' kept as a draft by a Reload and 'second' typed since, its draft write waiting as the note moves
   async function movedWaiting(where: 'the reload' | 'the write' | 'another note', moves: string[]) {
     const window = started({ 'a.md': 'note a', 'c.md': 'c' })
@@ -4520,8 +4527,7 @@ describe('a note moved while its draft work waits', () => {
     gate.resolve()
     await reloaded
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
-    // The keys of a path are worked out off this thread, so the turns are real ones
-    for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+    await settled()
     return { ...window, instance, path: moves.at(-1)!, drafts: () => [...space.values()].flat().flatMap(each => ((each as { text?: string }).text === undefined ? [] : [each as { path: string, text: string }])) }
   }
 
@@ -4551,7 +4557,7 @@ describe('a note moved while its draft work waits', () => {
         }
       }
       notes.restore(instance)
-      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      await settled()
       await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
       if (calls < after) break
       expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', draft: { text: 'older' } })
@@ -4588,9 +4594,9 @@ describe('a note moved while its draft work waits', () => {
       }
       type('second')
       move('a.md', 'b.md')
-      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      await settled()
       await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
-      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      await settled()
       expect(notes.opened.get(instance)?.path).toBe('d.md')
       const kept = JSON.stringify([...space.values()])
       expect(kept).toContain('"text":"first"')

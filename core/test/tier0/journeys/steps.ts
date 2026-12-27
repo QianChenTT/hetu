@@ -8,7 +8,7 @@ import { frameOwner, pluginId } from '../../../api/ids.ts'
 import { isAnyDraft, isKeptDraft } from '../../draft-files.ts'
 import { heard, mark } from '../input.ts'
 import { until, type Instance, type RunRecord } from '../instance.ts'
-import type { Logged } from '../log.ts'
+import { logged, type Logged } from '../log.ts'
 import { agree, readState, viewRoot, type Agreed, type AgreeOptions, type State } from '../state.ts'
 
 // A seed note in Inbox by its number
@@ -85,8 +85,7 @@ export async function openFromFiles(instance: Instance, editor: Page, note: stri
 }
 
 // Where a read found focus when it should have been in the Files frame at files, and whether hetu took a frame's focus
-// for a theft in this launch's log, null when that couldn't be read. A public log prints it, so it holds plugin ids and
-// the phrases public-report.ts spells out alone
+// for a theft in this launch's log, null when that couldn't be read
 export function focusWords(state: State, files: string, log: readonly Logged[] | null): string {
   const editor = state.focus.main.find(window => window.url === EDITOR)
   const frame = editor?.focusedFrame
@@ -114,12 +113,44 @@ export const GONE_BAR = 'This note was moved or deleted, so this tab can\'t save
 // A click in the shown note, then keys through main, landed once the note grew by them, so text the note held
 // before never counts. A click puts the caret where it lands, atEnd then moves it to the note's end
 export async function typeInNote(instance: Instance, editor: Page, text: string, { atEnd = false } = {}): Promise<State> {
-  const before = current(await readState(instance))?.text
+  const held = current(await readState(instance))
+  const before = held?.text
   if (before === undefined || before === null) throw new Error('no current note to type in')
   await instance.click(shownNote(editor))
   if (atEnd) await instance.press(editor, 'Mod+End')
   await instance.keys(editor, text)
-  return step(instance, state => current(state)?.text?.length === before.length + text.length && current(state)!.text!.includes(text))
+  let read: State | undefined
+  try {
+    return await step(instance, state => {
+      read = state
+      return current(state)?.text?.length === before.length + text.length && current(state)!.text!.includes(text)
+    })
+  } catch (error) {
+    const unread = String(error).startsWith('Error: a read failed: ') ? ', and the last read failed' : ''
+    const landed = `the typed text did not land: ${landedWords(held!.instance, before, text, read)}${unread}`
+    // Never thrown in place of what the wait found
+    const focus = read === undefined ? null : await focusNow(instance, read).catch(() => null)
+    throw new Error(focus === null ? landed : `${landed}; ${focus}`, { cause: error })
+  }
+}
+
+// How much of typed the last read shows in the note it was typed into, which was before, in counts and fixed phrases
+function landedWords(into: string, before: string, typed: string, read: State | undefined): string {
+  if (read === undefined) return 'no read of the note finished'
+  const note = current(read)
+  if (note !== undefined && note.instance !== into) return 'another note is in front'
+  if (note === undefined || note.text === null) return 'the note could not be read'
+  const grew = note.text.length - before.length
+  if (note.text === before) return `none of ${typed.length} characters`
+  if (grew === typed.length && note.text.includes(typed)) return `all ${typed.length} characters, but the wait gave up all the same`
+  if (grew > 0 && grew < typed.length) return `the note grew by ${grew} of ${typed.length} characters`
+  return `the note changed by ${grew} characters, not as the ${typed.length} typed`
+}
+
+async function focusNow(instance: Instance, read: State): Promise<string> {
+  const frame = await (await instance.editor()).$('iframe[data-hetu-owner="file-explorer"]')
+  const files = (await frame?.contentFrame())?.url() ?? ''
+  return focusWords(read, files, await logged(instance.data).catch(() => null))
 }
 
 // The row of an owner's view carrying a note, wherever the view is drawn
