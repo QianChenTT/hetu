@@ -92,6 +92,29 @@ describe.skipIf(drivenApp !== undefined)('the notice of a note once its save lan
     expect(await bar.isVisible()).toBe(false)
   })
 
+  // EP-19.46
+  it('goes with a save that landed after one refused for another reason, text typed on', async () => {
+    const { editor, file, bar } = await typed()
+    await on(editor, page => page.hold('luoshu.write'))
+    await editor.keyboard.type(' typed')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => (await on(editor, page => page.held())).length === 1)
+    // The first is refused and the second held as it is sent
+    await on(editor, page => {
+      page.release(true, 'luoshu.write')
+      page.hold('luoshu.write')
+    })
+    await until(async () => (await editor.locator('#note-text').innerText()).startsWith('hetu refused'))
+    await until(async () => (await on(editor, page => page.held())).length === 1)
+    await editor.keyboard.type('!')
+    await on(editor, page => page.release(false))
+    await until(async () => (await readFile(file, 'utf8')) === 'hello typed')
+    await until(async () => (await on(editor, page => page.answered())).some(each => each.action === 'storage.set' && each.text === 'hello typed!'))
+    await settle(editor)
+    expect(await bar.isVisible()).toBe(false)
+  })
+
   // EP-19.41
   it('of a save refused stale stops saying the text couldn\'t be kept once a draft of it is', async () => {
     const { editor, file, bar } = await typed()
