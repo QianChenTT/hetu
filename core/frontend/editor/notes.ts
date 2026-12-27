@@ -361,8 +361,7 @@ export class Notes extends DraftSpace {
   }
 
   // The human takes a locked note over: the window clears the lock on that note alone, whoever holds it, then saves
-  // again. No Confirm, the human is the policy. Once per locked answer, so a second click saves nothing on the old
-  // version and answers null
+  // again. No Confirm, the human is the policy. Once per locked answer: a second click saves nothing and answers null
   async takeOver(instance: string): Promise<'saved' | 'stale' | 'locked' | 'refused' | 'gone' | null> {
     const note = this.opened.get(instance)
     if (note === undefined || !this.locked.delete(instance)) return null

@@ -264,10 +264,9 @@ export class Drawer {
   // the reach at the send holds ui.command, with the note's instance, the selection at the key and its version only
   // when it reads the note. True says the key was taken. A key two plugins bind goes to the one the human picked in the
   // views menu, else to neither. A shortcut a view declares counts as its plugin's binding, and hetu opens that view
-  // itself, telling the plugin no command (D-930).
-  // Otherwise each plugin holding the key stream that reads the note hears the key. Either one naming the note is an
-  // event about it, so a plugin never told the note opened hears that first. Each is judged on an answer no newer
-  // core.security came during
+  // itself, telling the plugin no command (D-930). Otherwise each plugin holding the key stream that reads the note
+  // hears the key. Either one naming the note is an event about it, so a plugin never told the note opened hears that
+  // first. Each is judged on an answer no newer core.security came during
   key(instance: string | null, key: string): boolean {
     if (RESERVED_KEYS.includes(key)) return false
     const open = instance === null ? undefined : this.find(instance)
