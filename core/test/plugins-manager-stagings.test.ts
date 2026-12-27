@@ -8,7 +8,7 @@ import { API_VERSION } from '../api/manifest.ts'
 import type { Fetch } from '../backend/lib/github.ts'
 import { InstallStagings, MAX_STAGINGS } from '../backend/plugins-manager/stagings.ts'
 import { doorId } from '../api/ids.ts'
-import { cleanup, DOOR_CODE, filesFor, harness, tempBase, tick, until, workerManifest, writeFolder, type Files } from './plugins-manager-fakes.ts'
+import { cleanup, DOOR_CODE, entryFor, filesFor, harness, tempBase, tick, until, workerManifest, writeFolder, type Files } from './plugins-manager-fakes.ts'
 import { makeZip } from './zip-maker.ts'
 import { TEST_BODY } from './waits.ts'
 
@@ -380,14 +380,15 @@ describe('an install while the start runs', () => {
   // A change from the early editor would land before the scan, whose know() would replace the record the change made (EP-46.1)
   it('refuses a plugin.off as unavailable while a door that never says ready holds the start, and applies it once the start ended (EP-46.1)', async () => {
     const base = await tempBase()
-    const made = await harness({ base, door: DOOR_CODE, behave: { [doorId]: { ready: false } } })
+    const made = await harness({ base, door: DOOR_CODE, folder: { search: plugin('search') }, entries: { search: root => entryFor(root) }, behave: { [doorId]: { ready: false } } })
     const starting = made.pluginsManager.start()
     expect(await made.pluginsManager.pastCore()).toBe('up')
     await until(() => made.runtime.order().includes(doorId))
-    expect(await code(made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId }))).toBe('unavailable')
+    expect(await code(made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'search' }))).toBe('unavailable')
+    expect((await made.store.load()).state.plugins.search!.enabled).toBe(true)
     await starting
-    await made.pluginsManager.apply({ kind: 'plugin.off', plugin: doorId })
-    expect(made.pluginsManager.list().find(row => row.id === doorId)).toMatchObject({ state: 'off' })
+    await made.pluginsManager.apply({ kind: 'plugin.off', plugin: 'search' })
+    await until(() => made.pluginsManager.list().find(row => row.id === 'search')?.state === 'off')
   })
 
   // A request held for the human is applied by its Confirm directly, so the same wait counts there and the request stays held (EP-46.1)

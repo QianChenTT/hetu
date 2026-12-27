@@ -59,8 +59,10 @@ export abstract class PluginsInventory extends PluginsClasses {
       return
     }
     const root = folders.plugins(this.dataDir, id)
-    const entry = this.state.plugins[id] ?? null
     const read = present ? await readPlugin(root, id) : unread
+    // Taken once the files are read, with nothing awaited before the record is made, since the grant risk classifier
+    // switched on meanwhile writes each entry anew
+    const entry = this.state.plugins[id] ?? null
     this.know(id, 'folder', root, read, entry)
     this.checked(id, 'folder', read, entry?.contentHash ?? null, this.loose(id))
   }
