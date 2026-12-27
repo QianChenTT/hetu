@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Enter, UiNode } from '../api/ui.ts'
-import { keepHeldKey, keyActs, placeSince, textActs } from '../frontend/editor/acts.ts'
+import { keepHeldKey, keyActs, placeSince, PRESS_PUSH_MS, textActs } from '../frontend/editor/acts.ts'
 import { type DrawHooks, TreeView } from '../frontend/editor/draw.ts'
-import { PRESS_PUSH_MS } from '../frontend/editor/acts.ts'
 import { ENTER_WAIT_MS, type EnterKey } from '../frontend/editor/row-enter.ts'
 
 // Enter in an input opening the row its plugin named (D-930, threat 107), on a tree drawn by the drawer's own TreeView
