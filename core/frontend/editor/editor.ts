@@ -26,7 +26,7 @@ import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
 import { taskClicks, taskLabels, taskUnder } from './task-box.ts'
 import { unfinishedDraw } from './unfinished-draw.ts'
-import { mapThrough, Versions } from './versions.ts'
+import { firstWhere, mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
 // placed for it, in the lifted layer, and hidden while no slot holds it. The current one is the store's, marked here on
@@ -237,18 +237,12 @@ function altClick(view: EditorView, event: MouseEvent): boolean {
 // The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task, a table
 // or an image mark, whose drawing is hetu's and stands for the text it covers
 export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
-  const owners: string[] = []
-  for (const [owner, sets] of owned) {
-    let hit = false
-    changes.iterChangedRanges((fromA, toA) => {
-      if (hit || toA === fromA) return
-      for (const marks of sets.values()) {
-        if (marks.some(mark => (mark.kind === 'hide' || mark.kind === 'widget') && mark.from < toA && mark.to > fromA)) hit = true
-      }
-    })
-    if (hit) owners.push(owner)
-  }
-  return owners
+  const gone: { from: number, to: number }[] = []
+  changes.iterChangedRanges((from, to) => {
+    if (to > from) gone.push({ from, to })
+  })
+  const loses = (mark: Mark) => (mark.kind === 'hide' || mark.kind === 'widget') && (firstWhere(gone, ({ to }) => to > mark.from)?.from ?? Infinity) < mark.to
+  return [...owned].filter(([, sets]) => [...sets.values()].some(marks => marks.some(loses))).map(([owner]) => owner)
 }
 
 // At a composition's end: told once CodeMirror took its last change, which it reads from the page in a microtask after

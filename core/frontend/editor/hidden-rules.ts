@@ -3,8 +3,9 @@ import {
   Annotation, EditorSelection, type EditorState, type Extension, Facet, findClusterBreak, Prec, type SelectionRange, StateEffect, StateField, type Transaction, type TransactionSpec,
 } from '@codemirror/state'
 import { type DecorationSet, EditorView, type KeyBinding, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { markdownTakesHidden } from './list-marker.ts'
 import { blankedOut, blankHides, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn, opensBlock, markerEnds } from './hidden-text.ts'
+import { markdownTakesHidden } from './list-marker.ts'
+import { type Parts, partedSelection, partsOf, setParts, settled, spanOf, untilMoved } from './parted.ts'
 import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, widgetIn, leftByTyping, pastBullet } from './resting.ts'
@@ -14,10 +15,10 @@ import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unboun
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
 // hidden whole while the marks leave it a place to, arrows step over it to the next character the human sees, the keys
 // that delete stop at a line hidden whole and else take the characters the human sees, Enter never splits an element from
-// its markers and a selection takes hidden text at its edges only with the whole element it belongs to, and only when it
-// takes something the human sees of that element too. A widget is one character the human sees, and hidden-text.ts says
-// which the human does. One key takes hidden text on its own, outOfQuote. Nothing here runs from an IME composition's start
-// to its end
+// its markers and a selection takes hidden text at its edges, and lines hidden whole anywhere in it, only with the whole
+// element it belongs to and only when it takes something the human sees of that element too. A widget is one character the
+// human sees, and hidden-text.ts says which the human does. One key takes hidden text on its own, outOfQuote. Nothing here
+// runs from an IME composition's start to its end
 
 // Each source's hidden ranges and widgets, those that overlap kept apart, where the drawer draws them as one
 export const hiddenText = Facet.define<(view: EditorView) => DecorationSet>()
@@ -164,14 +165,8 @@ function trimmer(state: EditorState, sets: Sets): (from: number, to: number, wit
 }
 
 // Where a plugin's edit placed the caret in answer to the human's key, kept until the human types or moves
-export const placeCaret = StateEffect.define<number>()
-const placed = StateField.define<number | null>({
-  create: () => null,
-  update(value, tr) {
-    for (const effect of tr.effects) if (effect.is(placeCaret)) return effect.value
-    return tr.docChanged || tr.selection !== undefined ? null : value
-  },
-})
+export const placeCaret = StateEffect.define<number | null>()
+const placed = untilMoved(placeCaret)
 
 // Where text typed from..to goes instead: the placed caret, when the caret is there and the text lands in the stretch of
 // hidden text it rests after, since Chromium puts it before that text. Null to leave it where it lands
@@ -278,8 +273,8 @@ function joinsHiddenLine(state: EditorState, sets: Sets, at: number, other: numb
 // The selection less a line break at its edge that lies past a line hidden whole, when nothing else of the selection is
 // there, so nothing says the human meant to cross that line. Shift and ArrowDown at a line's start leave such a selection
 // above a code block. The break stays when the hidden line belongs to an element the selection takes, as a title's underline
-// or a rule, and when only the breaks between two lines with text are selected, which join them. An empty line there goes
-// with one break of its own (EP-19.71)
+// or a rule, and when only the breaks between two lines with text are selected, where nothing goes. An empty line there
+// goes with one break of its own (EP-19.71)
 function uncrossed(state: EditorState, sets: Sets, { from, to }: Spot): Spot {
   const start = spotAt(sets, from).to
   const end = spotAt(sets, to).from
@@ -311,7 +306,7 @@ const MAX_INSIDE = 64
 // selection itself keeps that break, so the next step of Shift with an arrow goes on past the hidden line. Trimmed again
 // without the break, as another hidden line may be at the edge then, and never back out over it, as an element held may
 // hide the break itself. Whole lines with nothing in their place go with the break left out last, which joins nothing
-function taken(state: EditorState, sets: Sets, replaced: boolean): Spot {
+function stretchOf(state: EditorState, sets: Sets, replaced: boolean): Spot {
   const range = state.selection.main
   if (holdsAll(state)) return { from: range.from, to: range.to }
   let { from, to } = uncrossed(state, sets, range)
@@ -331,7 +326,9 @@ function taken(state: EditorState, sets: Sets, replaced: boolean): Spot {
     if (!atEnd && !atStart) break
     // At the line come to, an empty one but for marks nested on purpose
     if (spotAt(sets, from).to >= to && ++inside > MAX_INSIDE) return atEnd ? { from: to, to } : { from, to: from }
-    if (atEnd) end = from === first.from ? to - 1 : null
+    // An empty line between two hidden ones, selected with both its breaks, goes with one
+    const lone = atStart && to - from === 2 && !lineHidden(state, sets, from + 1)
+    if (atEnd) end = from === first.from || lone ? to - 1 : null
     if (atStart) start = to === last.to ? from + 1 : null
     if (atEnd) to--
     if (atStart) from = Math.min(from + 1, to)
@@ -339,6 +336,74 @@ function taken(state: EditorState, sets: Sets, replaced: boolean): Spot {
   if (replaced || from !== state.doc.lineAt(from).from || to !== state.doc.lineAt(to).to) return { from, to }
   if (to === end) return { from, to: to + 1 }
   return from === start ? { from: from - 1, to } : { from, to }
+}
+
+// The stretches of hidden text inside a span that stay, with their lines: those that hide whole lines and belong to no
+// element the span holds, the element's last line reached. So a code block selected in part, or but for a fence left
+// out at the span's end, keeps both its fences (EP-19.75)
+function staying(state: EditorState, sets: Sets, { from, to }: Spot): Spot[] {
+  if (state.doc.lineAt(from).to >= to) return []
+  const selected = selectedOf(state, sets, { from, to })
+  // Read from its last character, which may be that line's break. The first line isn't asked about: the marks of hetu's own
+  // plugins never need it. One hidden with the break before it would lose its first fence and keep its last
+  const reached = (element: Spot | null) => element !== null && state.doc.lineAt(element.to - 1).from < to
+  const stretches: (Spot & { held: boolean })[] = []
+  for (const piece of near(sets, from, to).filter(one => !one.widget && one.from < one.to).sort((a, b) => a.from - b.from)) {
+    let last = stretches.at(-1)
+    if (last === undefined || piece.from > last.to) stretches.push(last = { from: piece.from, to: piece.to, held: false })
+    // The marks that hide its end tell, not a quote's marker held before a fence on its line
+    if (piece.to >= last.to) last.held = reached(heldOf(state, sets, piece, selected))
+    last.to = Math.max(last.to, piece.to)
+  }
+  return stretches.flatMap(stretch => {
+    const first = state.doc.lineAt(stretch.from)
+    const last = state.doc.lineAt(stretch.to)
+    const [above, below] = [lineHidden(state, sets, first.from), lineHidden(state, sets, last.from)]
+    const start = above ? first.from : stretch.from
+    const end = below ? last.to : stretch.to
+    const whole = above || first.number < last.number
+    return !stretch.held && whole && start >= from && (end <= to || (below && last.from < to)) ? [{ from: start, to: end }] : []
+  })
+}
+
+// A part of a span less the hidden text at its edges whose element the span doesn't hold. What ends a line below the part's
+// first goes with that line, as joined to the first an underline would show
+function bared(state: EditorState, sets: Sets, { from, to }: Spot, around: Selected): Spot {
+  const left = near(sets, from, to).filter(piece => !piece.widget && heldOf(state, sets, piece, around) === null)
+  let start = from
+  for (const piece of left.sort((a, b) => a.from - b.from)) if (piece.from <= start) start = Math.min(Math.max(start, piece.to), to)
+  let end = to
+  if (to <= state.doc.lineAt(from).to) for (const piece of left.sort((a, b) => b.to - a.to)) if (piece.to >= end) end = Math.max(Math.min(end, piece.from), start)
+  return { from: start, to: end }
+}
+
+// What goes when the selection does: the stretch, or its parts between the hidden lines that stay. Lines whole between two
+// of them, or from the stretch's start or to its end, go with one break, but for what is put in their place. One empty part when
+// nothing goes, as with the breaks alone around a hidden line
+function taken(state: EditorState, sets: Sets, replaced: boolean): Parts {
+  const span = stretchOf(state, sets, replaced)
+  const none = { from: span.from, to: span.from }
+  const stay = span.from < span.to && !holdsAll(state) ? staying(state, sets, span) : []
+  if (stay.length === 0) return [span.from < span.to ? span : none]
+  const around = selectedOf(state, sets, span)
+  // A break the selection has past the stretch, left out beside a hidden line there
+  const { to: end } = span
+  const past = state.selection.main.to > end && end === state.doc.lineAt(end).to && spotAt(sets, end).to === end
+  const parts: Spot[] = []
+  let at = span.from
+  for (const kept of [...stay, null]) {
+    const put = replaced && parts.length === 0
+    const to = kept?.from ?? (past && !put && at < end && at === state.doc.lineAt(at).from ? end + 1 : end)
+    if (at < to) {
+      const lines = at === state.doc.lineAt(at).from && to === state.doc.lineAt(to).from
+      const part = lines && !put ? { from: at, to } : bared(state, sets, { from: at, to: kept !== null && to === state.doc.lineAt(to).from ? to - 1 : to }, around)
+      // An empty line stands for itself where text is put in its place
+      if (part.from < part.to || (put && lines)) parts.push(part)
+    }
+    if (kept !== null) at = Math.min(kept.to === state.doc.lineAt(kept.to).to ? kept.to + 1 : kept.to, span.to)
+  }
+  const [first = none, ...rest] = parts
+  return [first, ...rest]
 }
 
 // Where the caret goes once a span of the selection is deleted: where the span was, or when that is now on a hidden line,
@@ -355,8 +420,9 @@ function caretAfter(state: EditorState, sets: Sets, { from, to }: Spot): number 
 // goes of the selection. Null at a line hidden whole
 export function remove(state: EditorState, sets: Sets, forward: boolean): TransactionSpec | null {
   const range = state.selection.main
-  let span = range.empty ? null : taken(state, sets, false)
-  if (span === null) {
+  const parts: readonly Spot[] = range.empty ? [] : taken(state, sets, false)
+  let span = parts.at(0)
+  if (span === undefined) {
     const spot = spotAt(sets, range.head)
     const line = state.doc.lineAt(spot.from)
     if (line.length > 0 && spot.from === line.from && spot.to === line.to && !blankHides(sets, line)) {
@@ -374,7 +440,11 @@ export function remove(state: EditorState, sets: Sets, forward: boolean): Transa
     }
   }
   if (span.from >= span.to) return null
-  return { changes: span, selection: { anchor: caretAfter(state, sets, span) }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
+  const caret = caretAfter(state, sets, span)
+  // Past the first part it is at the selection's end, which the others lie before
+  const others = parts.slice(1)
+  const anchor = caret > span.from ? others.reduce((left, { from, to }) => left - Math.max(Math.min(to, range.to) - from, 0), caret) : caret
+  return { changes: [span, ...others], selection: { anchor }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' }
 }
 
 // Enter: the caret moved to where the line breaks without splitting an element from its hidden markers, after those
@@ -472,7 +542,6 @@ function motionFrom(tr: Transaction, earlier: number | null): number | null {
 // it on from each place: with no end the page would never draw or take a key again. Each move draws the marks again, so few,
 // and even, so one sent back and forth ends where it was put
 const MAX_SETTLES = 4
-const settled = Annotation.define<true>()
 
 // The caret and the selection settled after each update, once it is done, so a click, a vertical move or a plugin's new
 // marks never leave the caret inside hidden text, but for marks that let it rest nowhere
@@ -546,8 +615,11 @@ function besideMarker(view: EditorView): Spot | null {
 function narrowToTaken(view: EditorView, replaced: boolean): void {
   const range = view.state.selection.main
   if (range.empty) return
-  const { from, to } = taken(view.state, setsOf(view), replaced)
-  if (from !== range.from || to !== range.to) view.dispatch({ selection: { anchor: from, head: Math.max(from, to) } })
+  const parts = taken(view.state, setsOf(view), replaced)
+  const { from, to } = spanOf(parts)
+  const own = parts.length > 1 && !view.state.readOnly ? parts : null
+  if (from === range.from && to === range.to && own === partsOf(view.state)) return
+  view.dispatch({ selection: { anchor: from, head: to }, effects: setParts.of(own) })
 }
 
 // A cut or a drag, which takes the selection elsewhere. One with nothing left to take is dropped, as CodeMirror's cut would
@@ -757,6 +829,7 @@ export const hiddenRules: Extension = [
   placed,
   selectedAll,
   leftByTyping,
+  partedSelection,
   typedHere,
   takes,
   composes,

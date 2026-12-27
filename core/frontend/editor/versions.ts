@@ -1,4 +1,4 @@
-import { ChangeSet, MapMode } from '@codemirror/state'
+import { ChangeSet } from '@codemirror/state'
 import { MAX_KEPT_VERSIONS, type Mark } from '../../api/editor.ts'
 
 // One open note's changes, counted from 0 when it opened, so data a plugin made for an older version can land on the
@@ -54,25 +54,55 @@ export class Versions {
   }
 }
 
+// The first of a list the test holds for, where it holds for all after that one too
+export function firstWhere<T>(list: readonly T[], test: (one: T) => boolean): T | undefined {
+  let low = 0
+  let high = list.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (test(list[middle])) high = middle
+    else low = middle + 1
+  }
+  return list.at(low)
+}
+
+// CodeMirror's mapPos for many places, which reads the changes from the first one again for each. One delete may leave
+// thousands of hidden lines and so be thousands of changes under thousands of marks (EP-19.75). lost says whether the
+// text on both sides of the place was deleted, as MapMode.TrackDel tells
+function placesIn(changes: ChangeSet): (pos: number, side: -1 | 1) => { at: number, lost: boolean } {
+  const all: { fromA: number, toA: number, fromB: number, toB: number }[] = []
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => void all.push({ fromA, toA, fromB, toB }), true)
+  const { length, newLength } = changes
+  return (pos, side) => {
+    const change = firstWhere(all, ({ fromA, toA }) => toA > pos || (toA === pos && fromA === toA && side < 0))
+    if (change === undefined) return { at: newLength - (length - pos), lost: false }
+    const { fromA, fromB, toB } = change
+    if (pos <= fromA) return { at: fromB - (fromA - pos), lost: false }
+    return { at: side < 0 ? fromB : toB, lost: true }
+  }
+}
+
 // Marks moved through changes. A range whose text was deleted goes, as does one reaching past the text the changes start
 // from. A point widget stays before text typed at its place
 export function mapThrough(marks: readonly Mark[], changes: ChangeSet): Mark[] {
   const out: Mark[] = []
+  const { length } = changes
+  const placeOf = placesIn(changes)
   for (const mark of marks) {
     if (mark.kind === 'line') {
-      if (mark.from > changes.length) continue
-      const from = changes.mapPos(mark.from, 1, MapMode.TrackDel)
-      if (from !== null) out.push({ ...mark, from })
+      if (mark.from > length) continue
+      const { at: from, lost } = placeOf(mark.from, 1)
+      if (!lost) out.push({ ...mark, from })
       continue
     }
-    if (mark.to > changes.length) continue
+    if (mark.to > length) continue
     if (mark.kind === 'widget' && mark.from === mark.to) {
-      const at = changes.mapPos(mark.from, -1)
+      const { at } = placeOf(mark.from, -1)
       out.push({ ...mark, from: at, to: at })
       continue
     }
-    const from = changes.mapPos(mark.from, 1)
-    const to = changes.mapPos(mark.to, -1)
+    const { at: from } = placeOf(mark.from, 1)
+    const { at: to } = placeOf(mark.to, -1)
     if (to > from) out.push({ ...mark, from, to })
   }
   return out
