@@ -6,7 +6,7 @@ import {
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { type LinkHit, linkAt, type Mark, ownsLink } from '../../api/editor.ts'
 import type { Instance } from './bridge.ts'
-import { hiddenRules, hiddenText, placeCaret } from './hidden-rules.ts'
+import { hiddenRules, hiddenText, placeCaret, selectAll } from './hidden-rules.ts'
 import { bareLine, drawnOf } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './lay.ts'
@@ -250,6 +250,9 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 // CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG 2.1.2)
 export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab]
 
+// What the Edit menu's items do in a note, each by the function its key calls
+const EDITS = { undo, redo, selectAll }
+
 type Open = { view: EditorView, element: HTMLElement, instance: Instance }
 
 export class EditorViews implements Editors {
@@ -478,11 +481,11 @@ export class EditorViews implements Editors {
     if (current !== null) this.open.get(current)?.view.focus()
   }
 
-  // Undo or redo of the note focus is in, by its own history as its keys do. False with focus in no note
-  history(which: 'undo' | 'redo'): boolean {
+  // Undo, redo or Select all of the note focus is in, as its keys do each. False with focus in no note
+  edit(which: keyof typeof EDITS): boolean {
     const focused = [...this.open.values()].find(open => open.element.contains(document.activeElement))
     if (focused === undefined) return false
-    ;(which === 'undo' ? undo : redo)(focused.view)
+    EDITS[which](focused.view)
     return true
   }
 

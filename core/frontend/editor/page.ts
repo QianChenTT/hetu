@@ -22,7 +22,7 @@ import { openFailedText, type NoteAction } from './note-bar.ts'
 import { FOCUS_WATCH_MS, Frames } from './frames.ts'
 import { watchOver } from './press-boxes.ts'
 import { onOwnMessage } from '../lib/own-messages.ts'
-import { ownEditsOnly } from './own-edits.ts'
+import { ownEditsOnly, selectsOwnText } from './own-edits.ts'
 import { PageDrags } from './page-drags.ts'
 import { systemDrawsButtons, WindowState } from '../lib/window-bar.tsx'
 import type { PressBridge } from '../preload/press-bridge.ts'
@@ -579,6 +579,8 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     const took = tag !== null && tag.tree.surface !== SKELETON ? theDrawer.viewKey(tag.tree.surface, name) : theDrawer.key(null, name)
     if (took) event.preventDefault()
   })
+  // After the bindings, which may take the key
+  if (mac) selectsOwnText(window)
   // A key pressed in a frame never reaches the page, so main matches the views' bindings itself
   ui.onBindings = (owner, keys) => void link.call('editor.viewKeys', { plugin: owner, keys })
 
@@ -589,11 +591,12 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
     if (data?.hetu === 'key' || data?.hetu === 'view-key' || data?.hetu === 'key-dropped' || data?.hetu === 'frame-key') acts++
     // A core key main took before any frame could, since a frame with focus would hear it first
     if (data?.hetu === 'key' && typeof data.key === 'string' && (CORE_KEY_NAMES as readonly string[]).includes(data.key)) return coreKey(data.key as CoreKey)
-    // Undo or Redo picked from the Edit menu. Outside a note main does the browser's own, which ownEditsOnly hears first
+    // Undo, Redo or Select All picked from the Edit menu. Outside a note main does the browser's own, an Undo or Redo of
+    // which ownEditsOnly hears first
     if (data?.hetu === 'edit') {
-      if (data.edit !== 'undo' && data.edit !== 'redo') return
+      if (data.edit !== 'undo' && data.edit !== 'redo' && data.edit !== 'selectAll') return
       acts++
-      if (!views.history(data.edit)) window.postMessage({ hetu: 'own-edit', edit: data.edit }, location.origin)
+      if (!views.edit(data.edit)) window.postMessage({ hetu: 'own-edit', edit: data.edit }, location.origin)
       return
     }
     // Main moving focus into a frame, which counts as the core's own move

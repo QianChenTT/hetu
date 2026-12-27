@@ -122,14 +122,10 @@ const selectedAll = StateField.define<boolean>({
 })
 const holdsAll = (state: EditorState): boolean => state.field(selectedAll, false) === true
 
-// Whether the selection holds every place the caret may rest at, as the browser's own Select all leaves out a line hidden
-// whole at the note's start
-function seesAll(state: EditorState, sets: Sets): boolean {
-  const { from, to, empty } = state.selection.main
-  return !empty && from <= restAt(state, sets, 0) && to >= restAt(state, sets, state.doc.length)
-}
-
-function selectAll(view: EditorView): boolean {
+// Select all, by its key or from the Edit menu. Neither does anything in an IME composition, whose end would put the
+// composed word in place of the whole note
+export function selectAll(view: EditorView): boolean {
+  if (view.compositionStarted) return true
   view.dispatch({ selection: { anchor: 0, head: view.state.doc.length }, userEvent: 'select', annotations: allOf.of(true) })
   return true
 }
@@ -511,9 +507,6 @@ function motionFrom(tr: Transaction, earlier: number | null): number | null {
 const MAX_SETTLES = 4
 const settled = Annotation.define<true>()
 
-// How long after the browser says it starts a selection of the whole note its Select all may take to reach CodeMirror
-const SELECT_ALL_MS = 100
-
 // The caret and the selection settled after each update, once it is done, so a click, a vertical move or a plugin's new
 // marks never leave the caret inside hidden text, but for marks that let it rest nowhere
 const settler = ViewPlugin.define(view => {
@@ -521,16 +514,10 @@ const settler = ViewPlugin.define(view => {
   let gone = false
   let from: number | null = null
   let moves = 0
-  let all = false
   const settleNow = () => {
     const travelled = from
     from = null
     if (gone || view.compositionStarted || moves === MAX_SETTLES) return
-    if (all && seesAll(view.state, setsOf(view))) {
-      all = false
-      selectAll(view)
-      return
-    }
     const selection = settle(view.state, setsOf(view), travelled)
     if (selection === null) return
     moves++
@@ -553,19 +540,6 @@ const settler = ViewPlugin.define(view => {
     composed() {
       setTimeout(settleNow)
     },
-    // The Edit menu's Select all presses no key. The browser tells the note itself, and no line in it, that a selection
-    // starts. It tells it so too for a click below the text with a button other than the first, which selects nothing
-    started(target: EventTarget | null) {
-      if (target !== view.contentDOM) return
-      all = true
-      setTimeout(() => {
-        all = false
-      }, SELECT_ALL_MS)
-    },
-    // What the human does next makes a selection of its own
-    acted() {
-      all = false
-    },
     destroy() {
       gone = true
     },
@@ -574,15 +548,6 @@ const settler = ViewPlugin.define(view => {
   eventObservers: {
     compositionend() {
       this.composed()
-    },
-    selectstart(event) {
-      this.started(event.target)
-    },
-    mousedown() {
-      this.acted()
-    },
-    keydown() {
-      this.acted()
     },
   },
 })

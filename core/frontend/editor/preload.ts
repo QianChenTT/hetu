@@ -17,7 +17,7 @@ ipcRenderer.on('hetu:drawer', (event, named: { plugin?: unknown, incarnation?: u
 ipcRenderer.on('hetu:key', (_event, key: unknown) => {
   window.postMessage({ hetu: 'key', key }, location.origin)
 })
-// Undo or Redo picked from macOS's Edit menu with focus in the page's own document, only which of the two
+// Undo, Redo or Select All picked from macOS's Edit menu with focus in the page's own document, only which of them
 ipcRenderer.on('hetu:edit', (_event, edit: unknown) => {
   window.postMessage({ hetu: 'edit', edit }, location.origin)
 })
@@ -52,7 +52,8 @@ ipcRenderer.on('hetu:frame-key', () => {
 })
 // The page's word to main of the frame it let focus into, null for none, with the last press and shortcut it heard, so main drops
 // keys headed for any other frame, of where its frames sit, so main tests each press itself, and of whether the note in
-// front is unsaved, and of an Undo or Redo picked with focus in no note. Only the page's own message, never a frame's
+// front is unsaved, and of an Undo, Redo or Select All picked with focus in no note. Only the page's own message, never a
+// frame's
 onOwnMessage<{ hetu?: unknown, edit?: unknown, url?: unknown, seen?: unknown, moves?: unknown, places?: unknown, edited?: unknown }>(data => {
   if (data?.hetu === 'focus-let-in') ipcRenderer.send('hetu:focus-let-in', { url: typeof data.url === 'string' ? data.url : null, seen: data.seen, moves: data.moves })
   else if (data?.hetu === 'frames-at') ipcRenderer.send('hetu:frames-at', data.places)
