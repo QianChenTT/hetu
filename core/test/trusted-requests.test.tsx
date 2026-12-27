@@ -15,7 +15,7 @@ import { drawnOf, Failsafe, pressedBack } from '../frontend/trusted/window.tsx'
 const page = new TrustedPage({ send: () => {}, listen: () => {} })
 const empty = screen({
   plugins: [], switches: { devMode: [], execAnyCommand: [], skipVerification: false, allowUnsigned: [], confirmOff: false },
-  limits: { all: {}, plugins: {} }, luoshu: null, requests: [], identities: [], stopped: null, startupDue: false,
+  limits: { all: {}, plugins: {} }, luoshu: null, requests: [], identities: [], stopped: null, scanned: true, startupDue: false,
 })
 const request = (over: Partial<NonNullable<Screen['request']>> = {}): NonNullable<Screen['request']> => ({
   id: 'r1', kind: 'plugin.off', plugin: 'gate', text: 'Switch gate off', notes: ['n'], type: null, root: null, field: null,

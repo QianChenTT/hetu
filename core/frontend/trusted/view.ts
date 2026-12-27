@@ -50,6 +50,8 @@ export type Screen = {
   next: string | null
   // The plugins of the plugin folder, the Plugins tab's rows
   plugins: PluginRow[]
+  // The plugin folder isn't scanned yet, so the rows may lack some
+  looking: boolean
   // What ships with hetu and is no plugin nor a security control, the Switches tab's first group
   parts: PluginRow[]
   // The security controls' rows, apart from the plugin list
@@ -237,6 +239,7 @@ export function screen(
     behind: Math.max(0, list.requests.length - 1),
     next: list.requests[1]?.text ?? null,
     plugins: list.plugins.filter(plugin => !plugin.security && plugin.from === 'folder').map(row),
+    looking: !list.scanned,
     parts: list.plugins.filter(plugin => !plugin.security && plugin.from !== 'folder').map(row),
     controls: list.plugins.filter(plugin => plugin.security).map(row),
     protection: protectionOf(list),

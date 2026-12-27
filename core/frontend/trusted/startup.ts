@@ -13,6 +13,10 @@ export const SUGGESTED_LINK = 'https://github.com/QianChenTT/hetu-plugins'
 // copied into the plugin folder by hand
 export const APPROVE_LINE = 'Approve what you installed in its Confirm at the top of this window, or with Approve in the Plugins tab for a plugin copied in by hand'
 
+// Said in the place of an install form until the start scanned the plugin folder, since a plugin may be installed that the
+// list doesn't name yet and an install is refused until then
+export const LOOKING = 'hetu is still looking at the plugins'
+
 // offers is the control the step draws: the folder dialog, the Install button's controls or none
 export type StartupStep = { title: string, lines: string[], done: string | null, offers: 'folder' | 'install' | null }
 // at is the step drawn. due says the flow has not ended, so the guide draws no way out. held is why Next is held on the
@@ -28,7 +32,8 @@ export function startupScreen(list: SecurityList, at: number | null): Startup | 
   const first = steps.findIndex(step => step.done === null)
   const drawn = at ?? (first === -1 ? 0 : first)
   const held = drawn === 0 && list.luoshu === null ? 'Pick a folder and confirm it to go on'
-    : drawn === 1 && pluginsInFolder(list) === 0 ? 'Install a plugin to go on' : null
+    : drawn === 1 && !list.scanned ? LOOKING
+      : drawn === 1 && pluginsInFolder(list) === 0 ? 'Install a plugin to go on' : null
   const left = list.startupDue && drawn === steps.length - 1 ? 'Install a plugin to finish' : null
   return { steps, at: drawn, suggested: SUGGESTED_LINK, due: list.startupDue, held, left }
 }
@@ -68,13 +73,13 @@ function stepsOf(list: SecurityList): StartupStep[] {
       {
         title: 'Install your first plugin',
         lines: ['hetu comes with no plugins. Install one from a zip, a folder or a GitHub link'],
-        done: inFolder === 0 ? null : `${counted(inFolder, 'plugin', 'plugins')} in the plugin folder`,
-        offers: 'install',
+        done: inFolder === 0 || !list.scanned ? null : `${counted(inFolder, 'plugin', 'plugins')} in the plugin folder`,
+        offers: list.scanned ? 'install' : null,
       },
       {
         title: 'Approve it',
         lines: [APPROVE_LINE],
-        done: approvedOf(list),
+        done: list.scanned ? approvedOf(list) : null,
         offers: null,
       },
       {
