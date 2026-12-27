@@ -37,7 +37,8 @@ export type Instance = {
   // A plugin's edit as one transaction, kept apart in undo, with the cursor it places. The page's update then pushes it
   // to versions
   apply(changes: ChangeSet, plugin: string, selection?: { anchor: number, head: number }): void
-  // Replaces the owner's set of that name
+  // Replaces the owner's set of that name, drawn by the next frame, or by a timer when none comes. Until then text() and
+  // selection() go by those drawn
   setMarks(owner: string, set: string, marks: Mark[]): void
   clearMarks(owner: string): void
 }
@@ -205,6 +206,7 @@ export class Drawer {
     this.viewports.delete(instance)
     for (const conn of this.connections.values()) {
       conn.marked.delete(instance)
+      conn.sets.delete(instance)
       this.tellClosed(conn, instance)
     }
   }
