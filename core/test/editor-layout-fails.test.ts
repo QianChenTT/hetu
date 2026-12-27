@@ -33,6 +33,7 @@ function drawn() {
   const ui = new UiPort({
     send: () => {},
     reach: async () => ({ read: false, list: false, verbs: [] }),
+    turn: async () => true,
     hooks: { drawn() {}, changed: () => void told.changed++, arranged() {}, showNote() {}, focusOpened() {}, post: () => null, open: async () => {} },
     normal: key => key,
     reserved: () => false,

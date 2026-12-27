@@ -253,6 +253,19 @@ describe("the open a click on a link mark gives its plugin", () => {
     expect(opens).toEqual([{ path: 'b.md', place: 'focus' }, { path: 'c.md', place: 'behind' }])
   })
 
+  // EP-19.82: opens with no click behind them wait for room, so no plugin's many use up what the window may send
+  it('goes ahead of the hundreds another plugin asks for, which open a few at a time', async () => {
+    const { plugin, click, opens } = started({ alpha: opener, beta: opener })
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    const asked = Array.from({ length: 300 }, (_, n) => beta.openNote(`${n}.md`))
+    await settle()
+    await click({ owner: 'alpha', id: 'a' })
+    void alpha.openNote('clicked.md')
+    await vi.waitFor(() => expect(opens).toContainEqual({ path: 'clicked.md', place: 'focus' }), { interval: 5 })
+    expect(opens.length).toBeLessThan(100)
+    await Promise.all(asked)
+  })
+
   it('is one for each click, two clicks with no open between them giving one', async () => {
     const { plugin, click, opens } = started({ alpha: opener })
     const alpha = plugin('alpha')
