@@ -410,6 +410,23 @@ describe('a closed tab\'s note opened again', () => {
     expect(takesBack(made.notes.opened.get(again), was)).toBe(true)
   })
 
+  it('takes its draft back after a tab closed while its Reload read the note', async () => {
+    const made = started()
+    const { notes, type, held } = made
+    const a = await notes.open('a.md')
+    type(a, 'a typed')
+    const land = held('luoshu.read')
+    const reload = notes.reload(a)
+    await turns()
+    const was = await closed(made, a)
+    expect(notes.opened.size).toBe(0)
+    land()
+    await reload
+    await turns()
+    const again = await notes.openClosed(was)
+    expect(takesBack(notes.opened.get(again), was)).toBe(true)
+  })
+
   it('is offered it and no more when the note changed since', async () => {
     const made = started()
     const a = await made.notes.open('a.md')
