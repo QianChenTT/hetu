@@ -72,9 +72,17 @@ describe('view instances', () => {
     expect(list.title('kanban', 'v1', 'Board: secret plans')).toBe(null)
     expect(list.title('tree', 'v1', 'x')).toBe('not-granted')
     expect(list.list(['tree/files', 'kanban/board'])[0]).toEqual({
-      instance: 'v1', owner: 'kanban', view: 'board', kind: 'view', title: 'Board', size: { min: 200 }, priority: 60, favorite: 1, down: false, opens: false,
+      instance: 'v1', owner: 'kanban', view: 'board', kind: 'view', title: 'Board', size: { width: { min: 200 } }, priority: 60, favorite: 1, down: false, opens: false,
     })
     expect(list.get('v1')?.runtimeTitle).toBe('Board: secret plans')
+  })
+
+  it('gives the layout a size on two axes as declared, and none for a view that says none', () => {
+    const list = new ViewList(() => {})
+    const size = { width: { min: 160, max: 400 }, height: { preferred: 200 } }
+    list.declared([{ ...tree, views: { files: { title: 'Files', kind: 'view', size }, bare: { title: 'Bare', kind: 'view' } } }])
+    list.connected('tree', true)
+    expect(list.list([]).map(view => view.size)).toEqual([size, {}])
   })
 
   it('tells the owner when an instance is shown, resized or hidden, once each change', () => {

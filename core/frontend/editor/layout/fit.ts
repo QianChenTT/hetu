@@ -27,7 +27,7 @@ export const NEXT_BUTTON = 48
 // What a side needs open: its views' largest minimum, each held to the share of the window
 export function sideMin(views: readonly LayoutView[], width: number): number {
   let need = 0
-  for (const view of views) need = Math.max(need, Math.min(view.size.min ?? SIDE_MIN, HINT_SHARE * width))
+  for (const view of views) need = Math.max(need, Math.min(view.size.width?.min ?? SIDE_MIN, HINT_SHARE * width))
   return Math.round(need)
 }
 
