@@ -15,8 +15,9 @@ export type Spot = { from: number, to: number }
 // lines with a rule drawn on them, in order
 export type Around = { groups: ReadonlyMap<string, Spot>, rules: ReadonlyMap<string | undefined, readonly Spot[]> }
 const nothing: Around = { groups: new Map(), rules: new Map() }
-// blank is a widget's whose text draws nothing, gap one's whose text still takes a place, owner the plugin that sent it
-export type Piece = Spot & { widget: boolean, blank: boolean, gap: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
+// blank is a widget's whose text draws nothing, letter the first one a widget's text holds, which turns the text beside it,
+// and owner the plugin that sent it
+export type Piece = Spot & { widget: boolean, letter: string | undefined, blank: boolean, task: boolean, group: string | undefined, owner: string | undefined, edge: string | undefined }
 // order is the piece's place in the list CodeMirror's own set would answer with, which the rules' first match goes by
 type Placed = Piece & { order: number, range: Range<Decoration> }
 
@@ -27,10 +28,6 @@ type Placed = Piece & { order: number, range: Range<Decoration> }
 // stops a delete, one wrongly let in lets a key take text unseen
 const SEEN = /[^\s\p{Default_Ignorable_Code_Point}\p{Mn}\p{Cn}\u070f\ufff9-\ufffb\uf860-\uf87f\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/u
 export const drawsNothing = (text: string): boolean => !SEEN.test(text)
-// Whether text that draws nothing takes a place on the line, a gap the human sees between what stands beside it. Zero width
-// characters, joiners and lone accents take none. The fillers do, though Unicode has a page draw them as nothing
-const GAP = /[^\p{Default_Ignorable_Code_Point}\p{Mn}]|[\u115f\u1160\u3164\uffa0]/u
-export const drawsGap = (text: string): boolean => drawsNothing(text) && GAP.test(text)
 
 // The ranges in CodeMirror's layers, all of them by where they start, those replaced or at a point that are drawn, whether
 // the human sees nothing on a line, and as the rules read them the pieces by where they start with the furthest end of each
@@ -82,7 +79,8 @@ export function insideOf(ranges: readonly Spot[]): (spot: Spot) => boolean {
 
 function pieceOf(range: Range<Decoration>, order: number): Placed {
   const { from, to, value: { spec } } = range
-  return { from, to, widget: spec.widget !== undefined, task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, gap: spec.gap === true, range }
+  const { text } = (spec.widget ?? {}) as { text?: string }
+  return { from, to, widget: spec.widget !== undefined, letter: text?.match(/\p{L}/u)?.[0], task: spec.task === true, group: spec.group as string | undefined, owner: spec.owner as string | undefined, edge: spec.edge as string | undefined, order, blank: spec.blank === true, range }
 }
 
 // The layers CodeMirror would keep the ranges in: each goes to the first whose last range it doesn't overlap
@@ -156,8 +154,8 @@ function showsNothingOf(pieces: readonly Placed[], widgetAt: WidgetTest): Nothin
 
 // The pieces the rules go by. A widget that isn't drawn is none, and one that is starts where it is drawn, but for a task's
 // box, whose whole marker the rules keep the caret out of. One that draws nothing is left out at a point, and over a range
-// with a text to see it is a hidden range, whatever stands beside it (EP-19.66). One that draws a gap is so only when it
-// takes in a line break or the human sees nothing else on its line, and stays one character, that gap, among what they see
+// with a text to see it is a hidden range, whatever stands beside it (EP-19.66). A gap it draws tells the human nothing of
+// that text. Over text that draws nothing either it stays one character
 function piecesOf(all: readonly Placed[], drawn: readonly Drawn[], doc: Text | null): Placed[] {
   const starts = new Map(drawn.map(({ placed, start }) => [placed, start]))
   const pieces = all.filter(piece => !piece.widget || (starts.has(piece) && !(piece.blank && piece.from === piece.to)))
@@ -165,18 +163,7 @@ function piecesOf(all: readonly Placed[], drawn: readonly Drawn[], doc: Text | n
   const byFrom = (some: Placed[]) => some.sort((a, b) => a.from - b.from)
   const moved = byFrom(pieces.map(asDrawn))
   if (!pieces.some(piece => piece.blank)) return moved
-  const showsNothing = showsNothingOf(moved, widgetsOf(moved))
-  const lines = new Map<number, boolean>()
-  const hides = (piece: Placed) => {
-    if (doc === null) return true
-    const { from, to } = piece
-    if (drawsNothing(doc.sliceString(starts.get(piece)!, to))) return false
-    const line = doc.lineAt(from)
-    if (!piece.gap || line.to < to) return true
-    let is = lines.get(line.from)
-    if (is === undefined) lines.set(line.from, is = showsNothing(line))
-    return is
-  }
+  const hides = (piece: Placed) => doc === null || !drawsNothing(doc.sliceString(starts.get(piece)!, piece.to))
   return byFrom(pieces.map(piece => (piece.blank && hides(piece) ? { ...piece, widget: false } : asDrawn(piece))))
 }
 
@@ -433,3 +420,10 @@ export const ruleOn = (sets: readonly DecorationSet[], piece: Piece, element: Sp
   const rule = rules[countOf(rules.length, at => rules[at].from < element.from || rules[at].to < from)]
   return rule !== undefined && rule.to <= element.to && rule.from < to
 })
+
+// Whether a rule is drawn on a whole line within from..to, whichever plugin's
+export const ruleWithin = (sets: readonly DecorationSet[], from: number, to: number): boolean => sets.some(set =>
+  [...indexOf(set).around.rules.values()].some(rules => {
+    const rule = rules[countOf(rules.length, at => rules[at].from < from)]
+    return rule !== undefined && rule.to <= to
+  }))

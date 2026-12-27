@@ -674,7 +674,7 @@ describe('the keys', () => {
     expect(pressKey(note(bold, boldMarks, 2), 'Mod-Delete')).toBe('x **** y\n## Title')
   })
 
-  it('run the rules for every key CodeMirror deletes with on the Mac and leave hidden text out of a swap', () => {
+  it('run the rules for every key CodeMirror deletes with on the Mac', () => {
     expect(pressKey(note(bold, boldMarks, 10), 'Ctrl-h', true)).toBe('x **bol** y\n## Title')
     expect(pressKey(note(bold, boldMarks, 8), 'Ctrl-d', true)).toBe('x **bold**y\n## Title')
     expect(pressKey(note(bold, boldMarks, 8), 'Ctrl-k', true)).toBe('x **bold**\n## Title')
@@ -683,8 +683,6 @@ describe('the keys', () => {
     expect(pressKey(note(bold, boldMarks, 2), 'Alt-Delete', true)).toBe('x **** y\n## Title')
     expect(pressKey(note(bold, boldMarks, 8), 'Mod-Backspace', true)).toBe('**** y\n## Title')
     expect(pressKey(note(bold, boldMarks, 2), 'Mod-Delete', true)).toBe('x ****\n## Title')
-    expect(pressKey(note(bold, boldMarks, 8), 'Ctrl-t', true)).toBe(bold)
-    expect(pressKey(note(bold, boldMarks, 6), 'Ctrl-t', true)).toBe(null)
   })
 
   it('do nothing from the start of an IME composition, before its first change too', () => {

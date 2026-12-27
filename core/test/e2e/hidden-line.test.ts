@@ -811,18 +811,22 @@ describe('a move up or down beside lines whose first or last character is hidden
     expect((await heads(TEXT.length - 4, up)).map(lineOf)).toEqual([...all].reverse())
   })
 
-  it('keeps the column on the way there and back', async () => {
-    const editor = await opened(TEXT)
-    for (const [from, there, back] of [[4, 'ArrowDown', 'ArrowUp'], [0, 'ArrowDown', 'ArrowUp'], [TEXT.length - 4, 'ArrowUp', 'ArrowDown']] as const) {
+  // With Shift each press may trim the selection made (EP-19.97), and the first one starts from a caret. A bullet in a quote has
+  // hidden text before it, and a selection may start on either side of it
+  it.each(['', 'Shift+'])('keeps the column on the way there and back: %sthe arrows', async shift => {
+    const text = `${TEXT}\n> - aa one\n> - bb two\nlast line`
+    const count = text.split('\n').length
+    const editor = await opened(text)
+    for (const [from, there, back] of [[4, 'ArrowDown', 'ArrowUp'], [0, 'ArrowDown', 'ArrowUp'], [text.length - 4, 'ArrowUp', 'ArrowDown'], [text.length - 7, 'ArrowUp', 'ArrowDown']] as const) {
       await caretAt(editor, from)
       const heads = [from]
-      for (let i = 1; i < lines.length; i++) {
-        await editor.keyboard.press(there)
+      for (let i = 1; i < count; i++) {
+        await editor.keyboard.press(shift + there)
         await settle(editor)
         heads.push((await state(editor)).head)
       }
       for (const head of heads.slice(0, -1).reverse()) {
-        await editor.keyboard.press(back)
+        await editor.keyboard.press(shift + back)
         await settle(editor)
         expect((await state(editor)).head, `${back} from ${from}`).toBe(head)
       }

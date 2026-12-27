@@ -49,8 +49,9 @@ function moveByRows(view: EditorView, start: SelectionRange, forward: boolean, d
     const place = view.coordsAtPos(pos, assoc)
     const undrawn = pos < view.viewport.from || pos > view.viewport.to
     if (place === null ? !undrawn : forward ? place.top <= own || place.top + place.bottom <= 2 * edge : place.bottom >= own || place.top + place.bottom >= 2 * edge) continue
-    // A caret goes where it rests at once, as one moved there after would lose the column
-    return EditorSelection.cursor(start.empty ? restingPlace(view, pos, !forward) : pos, assoc, undefined, goal)
+    // The rules then bring a caret to where it rests and a selection's end to what the selection takes. Which of the two a key
+    // moves isn't known here, as Shift starts from a caret too
+    return EditorSelection.cursor(pos, assoc, undefined, goal)
   }
 }
 

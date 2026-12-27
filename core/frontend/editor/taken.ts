@@ -1,14 +1,14 @@
 import { Annotation, type EditorState, StateField } from '@codemirror/state'
-import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { blankedOut, hullOf, near, type Piece, ruleOn, ruleWithin, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import type { Parts } from './parted.ts'
-import type { Sets } from './resting.ts'
+import { restAt, type Sets } from './resting.ts'
 
 // What goes when a selection does, read from the hidden text at its edges and in it. hidden-rules.ts has the acts that take it
 
 // Whether nothing of the line at pos is seen. An empty line is hidden only inside a hidden range, not at its edge. Spaces of
-// the note's own beside hidden text keep the line seen, but not beside a blank widget: a line break taken there puts text
-// the human sees on the line, and the widget would count as a gap in it that the next key takes with the text under it.
-// With going, a widget over text that goes keeps no line seen
+// the note's own beside hidden text keep the line seen, but not beside a blank widget, which draws as nothing or as more of
+// them: nothing there tells the human of its text, so the line break stays and that text joins no line they see. With going,
+// a widget over text that goes keeps no line seen
 export function lineHidden(state: EditorState, sets: Sets, pos: number, going?: Spot): boolean {
   const line = state.doc.lineAt(pos)
   const spot = spotAt(sets, pos)
@@ -18,7 +18,7 @@ export function lineHidden(state: EditorState, sets: Sets, pos: number, going?: 
 }
 
 // The element a hidden range belongs to: its group, its whole line with no group, or itself with none over a line break
-function elementOf(state: EditorState, sets: Sets, piece: Piece): Spot {
+export function elementOf(state: EditorState, sets: Sets, piece: Piece): Spot {
   const group = piece.group === undefined ? null : hullOf(sets, piece.group)
   if (group !== null) return group
   const line = state.doc.lineAt(piece.from)
@@ -50,6 +50,25 @@ function seenFrom(state: EditorState, sets: Sets, pos: number, bound: number, fo
     if (at !== (forward ? line.to : line.from) || !lineHidden(state, sets, at)) return at
     at += forward ? 1 : -1
   }
+}
+
+// Whether a key that takes a selection's end from one place to another shows the human anything more or less selected: a
+// character, a widget, the end of a line not hidden whole or a rule drawn. A place anywhere on a rule's line takes the rule
+export function showsBetween(state: EditorState, sets: Sets, from: number, to: number): boolean {
+  const [low, high] = from < to ? [from, to] : [to, from]
+  if (low === high) return false
+  if (seenFrom(state, sets, low, high, true) !== high) return true
+  const spot = spotAt(sets, to)
+  return ruleWithin(sets, Math.min(from, spot.from), Math.max(from, spot.to))
+}
+
+// Where the next thing the human sees starts on from a place, or the note's edge, at once however many hidden lines lie
+// between. Going back that is after the break of the line above them, which shows too. The place itself with a rule drawn on
+// the way
+export function pastUnseen(state: EditorState, sets: Sets, from: number, forward: boolean): number {
+  const seen = seenFrom(state, sets, from, forward ? state.doc.length : 0, forward)
+  const to = forward ? seen : Math.max(seen, Math.min(from, state.doc.lineAt(seen).to + 1))
+  return ruleWithin(sets, Math.min(from, to), Math.max(from, to)) ? from : to
 }
 
 // One end of a selection, read from its side of a spot out over the hidden ranges held there. Read again for the other end
@@ -99,7 +118,7 @@ function endAt(sets: Sets, spot: Spot, base: number, up: boolean): End {
 // A selection as an element is read against it: its ends, the spots they are in and the first and last place between those
 // spots with something the human sees, looked for once
 type Selected = Spot & { start: Spot, end: Spot, seen: () => Spot }
-function selectedOf(state: EditorState, sets: Sets, { from, to }: Spot): Selected {
+export function selectedOf(state: EditorState, sets: Sets, { from, to }: Spot): Selected {
   const start = spotAt(sets, from)
   const end = spotAt(sets, to)
   let seen: Spot | null = null
@@ -108,7 +127,7 @@ function selectedOf(state: EditorState, sets: Sets, { from, to }: Spot): Selecte
 
 // The element of a hidden range when a selection takes it: whole within the spots the selection reaches to, with something
 // the human sees of it selected
-function heldOf(state: EditorState, sets: Sets, piece: Piece, { from, to, start, end, seen }: Selected): Spot | null {
+export function heldOf(state: EditorState, sets: Sets, piece: Piece, { from, to, start, end, seen }: Selected): Spot | null {
   const element = elementOf(state, sets, piece)
   if (element.from < start.from || element.to > end.to) return null
   // The element reaches one edge of the selection, so it holds something seen when it reaches the first or the last of it
@@ -275,4 +294,31 @@ export function taken(state: EditorState, sets: Sets, replaced: boolean): Parts 
   }
   const [first = none, ...rest] = parts
   return [first, ...rest]
+}
+
+// Whether the line left where a part was, of what stands before it and after it, is one the human sees. With neither it is empty
+function leavesSeen(state: EditorState, sets: Sets, { from, to }: Spot): boolean {
+  const before = from > state.doc.lineAt(from).from
+  const after = to < state.doc.lineAt(to).to
+  return (!before && !after) || (before && !lineHidden(state, sets, from)) || (after && !lineHidden(state, sets, to))
+}
+
+// Where the caret is, in the text left, once the parts are deleted: where the first was, or when a line hidden whole is beside
+// it the selection's end on a line the human sees. With neither it is where a part left such a line, else past the hidden lines
+// on the line below them, or on the one above where the note ends first. On a hidden line the caret would show its text and the
+// next letter would go into it
+export function caretAfter(state: EditorState, sets: Sets, parts: Parts): number {
+  const range = state.selection.main
+  const [{ from, to }] = parts
+  const left = (pos: number) => state.changes(parts).mapPos(pos)
+  if (!lineHidden(state, sets, from) && !lineHidden(state, sets, to)) return from
+  if (range.to > to && !lineHidden(state, sets, range.to)) return left(range.to)
+  if (range.from < from && !lineHidden(state, sets, range.from)) return range.from
+  const seen = parts.find(part => leavesSeen(state, sets, part))
+  if (seen !== undefined) return left(seen.to)
+  const below = state.doc.lineAt(parts.at(-1)!.to).to + 1
+  const down = below > state.doc.length ? null : restAt(state, sets, below, false)
+  if (down !== null && down >= below) return left(down)
+  const up = restAt(state, sets, from === state.doc.lineAt(from).from ? Math.max(from - 1, 0) : from, true)
+  return up <= from ? up : from
 }

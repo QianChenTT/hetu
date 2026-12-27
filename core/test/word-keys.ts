@@ -109,6 +109,75 @@ export function everyStep(platform: Platform): void {
     })
   })
 
+  // What a press selects shows nothing where it is a line hidden whole, so the press goes on (EP-19.106)
+  describe('Shift with a step key over lines hidden whole', () => {
+    const [on, back] = named(STEPS[platform].word)
+    const run = 'top one\nxy a\nxy b\nxy c\nend on'
+    const lines: Mark[] = [8, 13, 18].map(from => ({ kind: 'hide', from, to: from + 4 }))
+    const went = async (text: string, marks: Mark[], from: number, name: string, presses: number) => {
+      const { note } = await editorOn(platform)
+      const at = await note(text, false)
+      await at.answer(marks)
+      await at.put(from)
+      const heads: number[] = []
+      for (let press = 0; press < presses; press++) {
+        await at.press(pressOf(`Shift-${name}`, platform))
+        heads.push(at.head())
+      }
+      return heads
+    }
+
+    it('passes a run of them with the word after it in one press', async () => {
+      expect(await went(run, lines, 4, on, 4)).toEqual([7, 8, 26, 29])
+      expect(await went(run, lines, 29, back, 4)).toEqual([27, 23, 4, 0])
+    })
+
+    it.each(STEPS[platform].char.filter(name => !name.includes('*')))('passes a run of them with one character: %s', async name => {
+      expect(await went(run, lines, isRight(name) ? 6 : 24, name, 3)).toEqual(isRight(name) ? [7, 8, 24] : [23, 7, 6])
+    })
+
+    it('passes the fences where two code blocks touch in one press', async () => {
+      const text = '```\nco\n```\n```\nef\n```\nend'
+      const marks = pluginShaped(text)
+      expect(await went(text, marks, 4, on, 3)).toEqual([6, 7, 17])
+      expect(await went(text, marks, 17, back, 2)).toEqual([15, 4])
+    })
+
+    it('still stops at each rule, which is drawn', async () => {
+      const text = 'ab\n***\n***\ncd'
+      expect(await went(text, pluginShaped(text), 2, on, 3)).toEqual([6, 10, 13])
+      expect(await went(text, pluginShaped(text), 11, back, 3)).toEqual([7, 3, 0])
+    })
+
+    it('stops at a rule below or above a run of them', async () => {
+      const text = 'ab\nxy a\nxy b\n***\nxy c\nxy d\nef'
+      const marks: Mark[] = [...[3, 8, 17, 22].map((from): Mark => ({ kind: 'hide', from, to: from + 4 })), { kind: 'line', from: 13, style: 'rule' }, { kind: 'hide', from: 13, to: 16 }]
+      expect(await went(text, marks, 2, on, 3)).toEqual([3, 16, 29])
+      expect(await went(text, marks, 27, back, 2)).toEqual([13, 0])
+    })
+
+    it('leaves the plain arrows to take one line at a time', async () => {
+      expect(await went(run, lines, 7, 'ArrowRight', 5)).toEqual([8, 13, 18, 23, 24])
+    })
+
+    it('asks about each line of a long run a few times at most', async () => {
+      const { note } = await editorOn(platform)
+      const text = `ab\n${Array.from({ length: 1500 }, () => 'xy').join('\n')}\nend`
+      const at = await note(text, false)
+      await at.answer(Array.from({ length: 1500 }, (_, i) => ({ kind: 'hide', from: 3 + 3 * i, to: 5 + 3 * i })))
+      for (const [from, name, to] of [[3, on, text.length], [text.length - 3, back, 0]] as const) {
+        await at.put(from === 3 ? 2 : from)
+        if (from === 3) await at.press(pressOf(`Shift-${name}`, platform))
+        const asked = vi.spyOn(Text.prototype, 'lineAt')
+        await at.press(pressOf(`Shift-${name}`, platform))
+        const { length } = asked.mock.calls
+        asked.mockRestore()
+        expect(at.head()).toBe(to)
+        expect(length).toBeLessThan(100_000)
+      }
+    })
+  })
+
   describe('a step key as CodeMirror has it', () => {
     const [right, left] = named(STEPS[platform].word)
     const all = named(Object.values(STEPS[platform]).flat())

@@ -44,6 +44,10 @@ const going = StateField.define<Parts | null>({
 })
 export const partsOf = (state: EditorState): Parts | null => state.field(going, false) ?? null
 
+// Where the caret goes once a cut took the selection, in the text left, told by the cut
+export const setCaretAfter = StateEffect.define<number | null>()
+const caretAfterCut = untilMoved(setCaretAfter)
+
 // The human's own, as CodeMirror names them. Enter and a composition's start are input alone, a plugin's edit is input.plugin
 const ACTS = new Set(['input', 'input.type', 'input.paste', 'delete.cut', 'move.drop'])
 
@@ -83,6 +87,12 @@ function inParts(tr: Transaction): Transaction | readonly TransactionSpec[] {
   return [{ changes: next, selection: EditorSelection.range(moved(low, -1), moved(high, 1)), effects: tr.effects, scrollIntoView: tr.scrollIntoView, userEvent: act }]
 }
 
+// A cut's change with its caret, which CodeMirror leaves where the selection was, on a hidden line too
+function withCaret(tr: Transaction): Transaction | readonly TransactionSpec[] {
+  const caret = tr.docChanged && tr.isUserEvent('delete.cut') ? tr.startState.field(caretAfterCut, false) ?? null : null
+  return caret === null ? tr : [tr, { selection: { anchor: caret }, sequential: true }]
+}
+
 // A cut or a drag carries what goes and no hidden line that stays, each part without its last line break and with the note's own
 // break between two
 const carried = (text: string, state: EditorState): string =>
@@ -90,6 +100,9 @@ const carried = (text: string, state: EditorState): string =>
 
 export const partedSelection: Extension = [
   going,
+  caretAfterCut,
+  // The last is asked first, so the caret is put in the text the parts left
+  EditorState.transactionFilter.of(withCaret),
   EditorState.transactionFilter.of(inParts),
   EditorView.clipboardOutputFilter.of(carried),
   // One let go nowhere leaves the selection, which another act may take
