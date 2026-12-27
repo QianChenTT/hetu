@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { type Arrangement, EDITOR, fit, type Key, leavesOf, type Node, remembered, returnTo, shelve, showView, type Size, tidy } from '../frontend/editor/layout/grid/index.ts'
+import { type Arrangement, EDITOR, fit, type Key, leavesOf, type Node, regrow, remembered, returnTo, shelve, shelveForRoom, showView, type Size, tidy } from '../frontend/editor/layout/grid/index.ts'
 import { arrangementOf, shape, tabsOf, windowOf, without } from '../frontend/editor/layout/grid/tree.ts'
 import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, row, SEARCH, tabbed } from './grid-page-fixture.ts'
 
@@ -81,4 +81,13 @@ describe('a view brought back with nothing kept of its window', () => {
     const from = shelve(arrangementOf(root), FOOT)
     expect(ROADS['brought back from the queue']!(from, FOOT)!.root).toEqual(root)
   })
+})
+
+// What a window keeps of its size counts from the windows beside it, one that came back by itself among them
+it.each(Object.entries(ROADS))('a window is as large as it was once another whose plugin closed meanwhile is back: views %s', (_, back) => {
+  const start = arrangementOf(row(column(leaf(FILES), leaf(SEARCH)), NOTE))
+  const closed = remembered(shelveForRoom(start, [SEARCH]), start, laid(start), ROOM, sizeOf)
+  const opened = regrow(away(closed, FILES), sizeOf, ROOM)
+  expect(opened.back).toEqual([SEARCH])
+  expect(boxes(back(opened.arrangement, FILES)!)).toEqual(boxes(start))
 })
