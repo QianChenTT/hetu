@@ -163,11 +163,11 @@
 [data-grid-drag] #base .grid-divider-column[data-pressed]::before { top: 3px; height: 2px; }
 
 /* A drag has one cursor for the whole of it, by the mark on the page's root. Every frame keeps its place and takes no press
-   meanwhile, so the pointer is never lost to one, and nothing is selected as it passes */
+   meanwhile, so the pointer is never lost to one, and nothing is selected as it passes. The press itself takes theirs too, until its button is up */
 html[data-grid-drag] * { user-select: none; }
 
-html[data-grid-drag] #editors > *,
-html[data-grid-drag] iframe { pointer-events: none; }
+html:is([data-grid-drag], [data-grid-press]) #editors > *,
+html:is([data-grid-drag], [data-grid-press]) iframe { pointer-events: none; }
 
 html[data-grid-drag="row"] * { cursor: col-resize !important; }
 

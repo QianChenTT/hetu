@@ -3,18 +3,23 @@ import { act, type Shown } from './drawing.ts'
 // A press on what the person can drag, followed until it ends. A let go is the one end that keeps the drag, wherever the pointer
 // is by then, as the page's root holds it. Any other calls it off: the pointer lost, a move with no button down, as the release
 // was missed, and the app or the page out of sight. A plugin's view that goes and a window resized end it in the grid itself,
-// after which this pointer moves nothing, a drag another pointer began neither. Chromium hands a pointer's moves over once a frame
+// after which this pointer moves nothing, a drag another pointer began neither. Chromium hands a pointer's moves over once a frame.
+// Holding the pointer keeps none of it from a frame of another site, so a mark on the root takes every frame's from the press until
+// the button is up, a drag called off before that too
 
 // What a press does to the grid: begins puts what it drags in the person's hand, to follows the pointer and end lets go of it
 export type Drag = { begins(): void, to(event: PointerEvent): void, end(): void }
 
 // How far a press moves before it is a drag, px. One let go before that is a press on what it landed on, which holds the pointer
-// till then, so no frame beside it hears a move of it
+// till then
 export type After = { by: number, on: Element }
 
 export function follow(shown: Shown, press: PointerEvent, drag: Drag, after?: After): void {
   const { grid } = shown
   const root = document.documentElement
+  const marked = root.dataset.gridPress !== undefined
+  // Another pointer's press is followed already
+  if (after !== undefined && marked) return
   let holder = after?.on ?? root
   let own: object | null = null
   const holds = () => own !== null && grid.inHand() === own
@@ -53,8 +58,7 @@ export function follow(shown: Shown, press: PointerEvent, drag: Drag, after?: Af
       if (Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) <= (after?.by ?? 0)) return
       begin()
     }
-    if (!holds()) return ends.abort()
-    act(shown, () => drag.to(event))
+    if (holds()) act(shown, () => drag.to(event))
   })
   on('pointerup', window, event => {
     if (event.isTrusted) end(() => {
@@ -73,6 +77,10 @@ export function follow(shown: Shown, press: PointerEvent, drag: Drag, after?: Af
     if (!document.hasFocus()) off()
   }, { signal: ends.signal })
   document.addEventListener('visibilitychange', off, { signal: ends.signal })
+  if (!marked) {
+    root.dataset.gridPress = ''
+    ends.signal.addEventListener('abort', () => { delete root.dataset.gridPress })
+  }
   if (after === undefined) begin()
   else hold(holder)
 }
