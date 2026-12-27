@@ -169,6 +169,10 @@ body { display: flex; flex-direction: column; }
 #base button::before,
 #base button::after { content: none; }
 
+/* In a plugin's list the button that carries a note is that note's row, and a row takes no brackets */
+.hetu-list .hetu-button[data-hetu-note-path]::before,
+.hetu-list .hetu-button[data-hetu-note-path]::after { content: none; }
+
 #editors {
   position: absolute;
   inset: 0;
@@ -226,6 +230,10 @@ body { display: flex; flex-direction: column; }
 .editor {
   --g: var(--hetu-color-editor-bg);
   --i: var(--hetu-color-editor-fg);
+  /* The second rank, and any text on a highlight: the tone, or what theme.ts sets where a theme makes it too faint */
+  --second: var(--hetu-color-editor-second, var(--t70));
+  --second-on-highlight: var(--hetu-color-editor-second-on-highlight, var(--t70));
+  --on-highlight: var(--i);
   z-index: 3;
   /* Clips a fixed descendant too, which overflow doesn't, so nothing in an editor paints over a neighbour unlisted */
   contain: paint;
@@ -624,14 +632,14 @@ body { display: flex; flex-direction: column; }
 .cm-hetu-strong { font-weight: 600; }
 .cm-hetu-em { font-style: italic; }
 .cm-hetu-strike { text-decoration: line-through; }
-.cm-hetu-highlight { background: var(--t14); }
+.cm-hetu-highlight { --second: var(--second-on-highlight); background: var(--t14); color: var(--on-highlight); }
 .cm-hetu-code { background: var(--t5); padding: 0 .5ch; }
-.cm-hetu-link, .cm-native-link { color: var(--hetu-color-editor-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.cm-hetu-muted { color: var(--t70); }
+.cm-hetu-link, .cm-native-link { color: var(--hetu-color-editor-link); --on-highlight: var(--hetu-color-editor-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.cm-hetu-muted { color: var(--second); --on-highlight: var(--second-on-highlight); }
 .cm-hetu-error { text-decoration: underline wavy; }
 .cm-hetu-warning { text-decoration: underline dashed; }
 .cm-hetu-info { text-decoration: underline dotted; }
-.cm-hetu-widget { color: var(--t70); }
+.cm-hetu-widget { color: var(--second); --on-highlight: var(--second-on-highlight); }
 /* A hit area as tall as the line and a cell either side of the drawn brackets */
 .cm-hetu-task {
   display: inline-block;
@@ -650,7 +658,7 @@ body { display: flex; flex-direction: column; }
 .cm-hetu-table-quoted { padding-left: 2ch; }
 .cm-hetu-table table { border-collapse: collapse; white-space: normal; overflow-wrap: break-word; word-break: normal; font-size: 1rem; }
 .cm-hetu-table th, .cm-hetu-table td { max-width: 30em; padding: 0 2ch 0 0; border: 0; border-bottom: 1px solid var(--t14); vertical-align: top; font-weight: 400; }
-.cm-hetu-table th { text-align: left; color: var(--t70); }
+.cm-hetu-table th { text-align: left; color: var(--second); --on-highlight: var(--second-on-highlight); }
 .cm-hetu-hidden { display: none; }
 .editor .cm-line.cm-hetu-line-h1 { font: 300 3rem/calc(2 * var(--R)) var(--hetu-font-title); letter-spacing: -.015em; padding-top: calc(2 * var(--R)); padding-bottom: calc(var(--R) / 2); }
 .editor .cm-line.cm-hetu-line-h2 { font: 300 2.25rem/calc(1.5 * var(--R)) var(--hetu-font-title); letter-spacing: -.015em; padding-top: calc(2 * var(--R)); padding-bottom: calc(var(--R) / 2); }
@@ -658,18 +666,18 @@ body { display: flex; flex-direction: column; }
 .editor .cm-line.cm-hetu-line-h4,
 .editor .cm-line.cm-hetu-line-h5,
 .editor .cm-line.cm-hetu-line-h6 { font: 600 1.25rem/var(--R) var(--hetu-font-editor); }
-.editor .cm-line.cm-hetu-line-h6 { color: var(--t70); }
+.editor .cm-line.cm-hetu-line-h6 { color: var(--second); --on-highlight: var(--second-on-highlight); }
 /* The note's first line. Each hundred of hidden lines in a row has an element of its own, whose first line is none */
 .editor .cm-content > .cm-line.cm-hetu-line-h1:first-child,
 .editor .cm-content > .cm-line.cm-hetu-line-h2:first-child,
 .editor .cm-content > :first-child > .cm-line.cm-hetu-line-h1:first-child,
 .editor .cm-content > :first-child > .cm-line.cm-hetu-line-h2:first-child { padding-top: 0; }
 /* A quote is second rank, set in 2 cells, with no line */
-.editor .cm-line.cm-hetu-line-quote { padding-left: 2ch; color: var(--t70); }
+.editor .cm-line.cm-hetu-line-quote { padding-left: 2ch; color: var(--second); --on-highlight: var(--second-on-highlight); }
 .cm-hetu-line-codeblock { background: var(--t5); }
-.cm-hetu-line-rule { border-bottom: 1px solid var(--t14); }
+.cm-hetu-line-rule { border-bottom: 1px solid var(--hetu-color-editor-rule, var(--t14)); }
 /* Frontmatter is second rank */
-.cm-hetu-line-front { color: var(--t70); }
+.cm-hetu-line-front { color: var(--second); --on-highlight: var(--second-on-highlight); }
 .cm-native-code { background: var(--t5); }
 
 /* The core layer: the raw view sits over the editor's box, which the page sets, above every layer plugins draw in, in
