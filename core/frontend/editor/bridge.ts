@@ -9,7 +9,7 @@ import { normalKey, RESERVED_KEYS } from '../../api/keys.ts'
 import { type Later, OpenCredit } from '../../api/ui-limits.ts'
 import { later } from '../lib/later.ts'
 import { ComposeHold } from './compose-hold.ts'
-import type { CoreLink } from './link.ts'
+import { type CoreLink, OPEN_CALLS } from './link.ts'
 import { Refusal } from './refusal.ts'
 import type { SettingsValue } from './settings.ts'
 import type { Layout, LayoutOptions } from './layout/layout.ts'
@@ -68,8 +68,6 @@ export const ANSWER_MS = 1000
 // answer up to the cap, as a client backs off from HTTP 429 or gRPC RESOURCE_EXHAUSTED
 export const RETRY_MS = 250
 export const RETRY_CAP_MS = 4000
-// What opening a note asks the core: its read, its drafts under each of their keys and their list
-const OPEN_CALLS = 8
 
 const noHooks: UiHooks = { drawn() {}, changed() {}, arranged() {}, showNote() {}, focusOpened() {}, post: () => 'unavailable', open: async () => {} }
 const noSettings = (): SettingsValue => ({ theme: null, favorites: [], keyOwners: {} })
@@ -389,10 +387,7 @@ export class Drawer {
     if (text === this.toldShortcuts) return
     this.toldShortcuts = text
     this.tellingShortcuts = true
-    void this.link.call('editor.shortcuts', { keys }).then(() => {
-      this.tellingShortcuts = false
-      this.tellShortcuts()
-    })
+    void this.link.call('editor.shortcuts', { keys }).then(() => (this.tellingShortcuts = false)).then(() => this.tellShortcuts())
   }
 
   // A shortcut main took out of a plugin's frame. It opens its view or nothing: a key that is only a binding by now fires

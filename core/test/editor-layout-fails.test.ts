@@ -116,7 +116,7 @@ describe('a layout given in the columns\' place', () => {
     const asked: unknown[][] = []
     const quiet = () => {}
     const ui = new UiPort({
-      send: quiet, reach: async () => ({ read: false, list: false, verbs: [] }), normal: key => key, reserved: () => false,
+      send: quiet, reach: async () => ({ read: false, list: false, verbs: [] }), turn: async () => true, normal: key => key, reserved: () => false,
       hooks: { drawn: quiet, changed: quiet, arranged: quiet, showNote: quiet, focusOpened: quiet, post: () => null, open: async () => {} },
       layout: () => ({ loaded: quiet, state: quiet, drop: quiet, noteOpened: quiet, viewInMain: () => null, open: (...args) => void asked.push(args), close: quiet, resized: quiet, event: quiet }),
     })

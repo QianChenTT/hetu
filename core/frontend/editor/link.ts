@@ -28,6 +28,8 @@ const BURST = defaultLimits.messagesPerSecond * 0.4
 // The calls of one plugin that may wait. One past it is refused throttled, as the core refuses one it has no room for
 const MAX_WAITING = 1000
 const PUMP_MS = 20
+// What opening a note asks the core: its read, its drafts under each of their keys and their list
+export const OPEN_CALLS = 8
 
 // A turn waiting for room: whether it is one asked by turn(), what it costs of the room and what it does once it has it or
 // can't wait
