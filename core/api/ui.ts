@@ -531,7 +531,8 @@ const drawerCall = z.discriminatedUnion('verb', [...bridgeCall.options, ...uiCal
 export type DrawerCall = z.infer<typeof drawerCall>
 const checked = plain(drawerCall, defaultLimits.argumentBytes)
 
-// A message from a plugin's port as the drawer reads it: an editor bridge call or a ui call, null for anything else
+// A message from a plugin's port as the drawer reads it: an editor bridge call or a ui call, null for anything else. The
+// relay has already held the text to the plugin's cap
 export function parseDrawerCall(text: string): DrawerCall | null {
   let value: unknown
   try {

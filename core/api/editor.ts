@@ -1,9 +1,8 @@
 import * as z from 'zod'
 import { screenText } from './capabilities.ts'
 import type { RefusalCode } from './envelope.ts'
-import { defaultLimits } from './limits.ts'
 import { localName } from './ids.ts'
-import { frozen, plain, table } from './plain.ts'
+import { frozen, table } from './plain.ts'
 import { VERSION } from './version.ts'
 
 // The editor bridge: what a plugin's worker sends the drawer on its port and what comes back, shaped like CodeMirror.
@@ -125,21 +124,6 @@ export const bridgeCall = z.discriminatedUnion('verb', [
   z.strictObject({ ...head, verb: z.literal('editor.viewports'), args: z.strictObject({ on: z.boolean() }) }),
 ])
 export type BridgeCall = z.infer<typeof bridgeCall>
-
-const checked = plain(bridgeCall, defaultLimits.argumentBytes)
-
-// A message from a plugin's port as the drawer reads it, null for anything that isn't a call it knows. The relay has
-// already held the text to the plugin's cap
-export function parseBridgeCall(text: string): BridgeCall | null {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return null
-  }
-  const parsed = checked.safeParse(value)
-  return parsed.success ? parsed.data : null
-}
 
 export type BridgeReply =
   | { v: typeof VERSION, kind: 'reply', id: number, ok: true, result: unknown }
