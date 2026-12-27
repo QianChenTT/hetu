@@ -1,11 +1,14 @@
 import { FewAtOnce } from '../lib/few-at-once.ts'
 import type { Draft } from './drafts.ts'
+import { OPEN_CALLS } from './link.ts'
 import { NoteRefused, type Read } from './note-types.ts'
 
 // The notes a start opens: each one holding a draft, with it offered, kept apart from the notes' own reads and saves
 
 // The notes opened at once at a start, few of the window's calls under way, which are capped
 const OPENS = 4
+// What reading a note's drafts asks the core, under each of their keys
+const KEY_CALLS = 4
 
 // Why a start leaves a note unopened: its draft is the note's own text
 export const landedDraft = new NoteRefused('landed')
@@ -13,6 +16,8 @@ export const landedDraft = new NoteRefused('landed')
 export type StartParts = {
   // Runs at each core.security from now on
   later(run: () => void): void
+  // Waits for room in the window's rate for about cost calls
+  turn(cost: number): Promise<unknown>
   // The paths holding drafts, null while they can't be read
   list(): Promise<ReadonlySet<string> | null>
   keptFor(path: string): Promise<Draft[] | null>
@@ -51,20 +56,26 @@ export class StartNotes {
     await this.reopenEach([...listed ?? []], refused, instance => shown(instance, false))
   }
 
-  // The draft kept last first, a few at once, so one slow read holds no other back. A path with no draft leaves the list
+  // The draft kept last first, a few at once, so one slow read holds no other back, and each in its turn, since the core
+  // drops what a window sends over its rate. A path with no draft leaves the list
   private async reopenEach(paths: readonly string[], refused: string[], shown: (instance: string) => void): Promise<void> {
     const found: { path: string, kept: Draft[], at: number }[] = []
     await Promise.all(paths.map(path => this.opens.run(async () => {
+      await this.parts.turn(KEY_CALLS)
       const kept = await this.parts.keptFor(path)
       if (kept === null) refused.push(path)
-      else if (kept.length === 0) await this.parts.unlist(path)
-      else found.push({ path, kept, at: Math.max(...kept.map(draft => draft.at)) })
+      else if (kept.length === 0) {
+        // Read once more and the list written
+        await this.parts.turn(KEY_CALLS + 1)
+        await this.parts.unlist(path)
+      } else found.push({ path, kept, at: Math.max(...kept.map(draft => draft.at)) })
     })))
     found.sort((a, b) => b.at - a.at)
     // What each came to, null for one not opened. The first opened is shown once none before it is under way
     const opened: (string | null | undefined)[] = found.map(() => undefined)
     let told = false
     await Promise.all(found.map(({ path, kept }, n) => this.opens.run(async () => {
+      await this.parts.turn(OPEN_CALLS)
       opened[n] = await this.reopenOne(path, kept, refused)
       const last = opened.find(instance => instance !== null)
       if (told || last == null) return

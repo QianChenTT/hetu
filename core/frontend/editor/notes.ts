@@ -129,6 +129,8 @@ export class Notes extends DraftSpace {
   openDrafts(shown: (instance: string, late: boolean) => void): Promise<void> {
     return new StartNotes({
       later: run => this.link.on('core.security', run),
+      // A name no plugin can have, so a plugin's end refuses none of these
+      turn: cost => this.link.turn(' start', cost),
       list: () => this.inTurn(() => this.list()),
       keptFor: path => this.keptFor(path),
       unlist: path => this.inTurn(() => this.unlist([path])),
