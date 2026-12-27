@@ -1072,8 +1072,10 @@ describe('a view frame', () => {
     expect((await said(1)).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
     // With no key heard in kanban's frame before the take, its press is the last thing the human did and focus rests on the
-    // title (EP-23.58). A key heard there first ends that, and focus goes to the note
-    await until(() => gap === 0 ? focusOnTitle(editor) : focusIsInNote(editor))
+    // title (EP-23.58). A key heard there first ends that, and focus goes to the note. Which it is depends on how fast the
+    // machine typed, so it is read from what that frame heard
+    const typedThere = (await said()).some(data => data.key !== undefined)
+    await until(() => typedThere ? focusIsInNote(editor) : focusOnTitle(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'board' }))
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' })).toBe(false)
   })
@@ -1082,8 +1084,8 @@ describe('a view frame', () => {
   // with the composition or its commit. Once focus is in the frame of host, main's own handler is handed that key and
   // the debugger sends the composition and its commit to the frame holding focus once focus left the frame, or after
   // 40 ms. Answers whether main dropped the key and whether
-  // focus left the frame in time
-  const composeThroughMain = (app: ElectronApplication, host: string) => app.evaluate(async ({ webContents }, frameHost) => {
+  // focus left the frame in time. With no host the composition and its commit alone go to what holds focus
+  const composeThroughMain = (app: ElectronApplication, host: string | null) => app.evaluate(async ({ webContents }, frameHost) => {
     const contents = webContents.getAllWebContents().find(each => each.getURL() === 'hetu://editor/')!
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
     const inFrame = () => {
@@ -1096,16 +1098,16 @@ describe('a view frame', () => {
       while (!done() && Date.now() < end) await new Promise(resolve => setImmediate(resolve))
       return done()
     }
-    if (!await waited(inFrame, 5000)) return { dropped: false, left: false }
+    if (frameHost !== null && !await waited(inFrame, 5000)) return { dropped: false, left: false }
     let dropped = false
-    for (const type of ['keyDown', 'keyUp'] as const) {
+    for (const type of frameHost === null ? [] : ['keyDown', 'keyUp'] as const) {
       let prevented = false
       const input = { type, key: 'Process', code: '', control: false, meta: false, alt: false, shift: false, isAutoRepeat: false }
       contents.emit('before-input-event', { preventDefault: () => { prevented = true } }, input)
       if (type === 'keyDown') dropped = prevented
       if (!prevented) void contents.debugger.sendCommand('Input.dispatchKeyEvent', { type: type === 'keyDown' ? 'rawKeyDown' : 'keyUp', key: 'Process', code: '', windowsVirtualKeyCode: 229 })
     }
-    const left = await waited(() => !inFrame(), 40)
+    const left = frameHost === null || await waited(() => !inFrame(), 40)
     await contents.debugger.sendCommand('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 })
     await contents.debugger.sendCommand('Input.imeSetComposition', { text: '你', selectionStart: 1, selectionEnd: 1 })
     await contents.debugger.sendCommand('Input.insertText', { text: '你好' })
@@ -1140,6 +1142,10 @@ describe('a view frame', () => {
     expect(await editor.evaluate('window.pulled')).toBeGreaterThan(0)
     expect(await focusOnTitle(editor)).toBe(true)
     expect(await noteLines(editor)).toEqual([''])
+    // The same composition with focus in the note is written there, so the one above was sent and lost
+    await shown(editor).click()
+    await composeThroughMain(app, null)
+    await until(async () => (await shown(editor).innerText()) === '你好')
   })
 
   // Keys Playwright sends never pass the window's before-input-event, so main's own handler is handed the key as the
