@@ -246,13 +246,12 @@ export class Notes extends DraftSpace {
     if (note === undefined) return 'refused'
     // Beside another it would be refused as stale over hetu's own save. What is typed while it waits goes with it
     while (note.saving !== null) await this.sent.get(instance)
-    clearTimeout(this.timers.get(instance))
-    this.timers.delete(instance)
     if (note.gone) {
-      if (!note.dirty || await this.keep(note)) this.tellGone(note)
+      if (!note.dirty || await this.keepNow(note)) this.tellGone(note)
       return 'gone'
     }
     const [reloads, moves] = [note.reloads, this.moves.get(instance)]
+    // The pause of the draft goes on meanwhile, so the text of a save never answered is kept. It keeps nothing once saved
     const written = await this.send(note)
     // A note that left its path while the save was on its way keeps its draft
     if (written.ok && note.gone) return 'gone'
@@ -275,14 +274,30 @@ export class Notes extends DraftSpace {
       // The notice says whether the text is kept, so a clean one is unsaved now. A replace held for composing is dropped
       this.replaceAfterComposing.release(instance)
       if (!note.dirty) this.changed(instance)
-      const kept = await this.keep(note)
+      const kept = await this.keepNow(note)
       note.notSaved = { kind: code, instance, path: note.path, ...kept ? {} : { unkept: true } }
       this.tell(note.notSaved)
       return code
     }
-    note.notSaved = refusedNotice(note, written.refusal)
-    this.tell(note.notSaved)
+    const notSaved = note.notSaved = refusedNotice(note, written.refusal)
+    this.tell(notSaved)
+    // A draft that can't be kept is told after it. One found meanwhile is offered once this notice is dismissed
+    const offered = note.draft
+    if (note.dirty && note.kept !== note.changes && await this.keepNow(note) && note.draft !== offered && note.told === null) this.tell(notSaved)
     return 'refused'
+  }
+
+  // Kept without waiting out the pause, which goes on for a text that was refused or typed since
+  private async keepNow(note: OpenNote): Promise<boolean> {
+    const { changes } = note
+    const kept = await this.keep(note)
+    if (kept && note.changes === changes) this.endPause(note.instance)
+    return kept
+  }
+
+  private endPause(instance: string): void {
+    clearTimeout(this.timers.get(instance))
+    this.timers.delete(instance)
   }
 
   // The note's text sent to its path over the version it holds
@@ -549,8 +564,7 @@ export class Notes extends DraftSpace {
     this.byPath.delete(path)
     this.locked.delete(note.instance)
     this.replaceAfterComposing.release(note.instance)
-    clearTimeout(this.timers.get(note.instance))
-    this.timers.delete(note.instance)
+    this.endPause(note.instance)
     const kept = await this.step(note, async () => {
       if (!still()) return false
       const { key: left, apart } = note
