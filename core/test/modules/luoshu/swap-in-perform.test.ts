@@ -312,8 +312,8 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('a
     beforeMkdir = async () => {
       await makes('Area')
       beforeMkdir = async () => {
-        await rename(path.join(folder, 'Area'), path.join(folder, 'was'))
-        await symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'Area'), 'junction')
+        await retried(() => rename(path.join(folder, 'Area'), path.join(folder, 'was')))
+        await retried(() => symlink(path.join(folder, '.obsidian', 'plugins', 'x'), path.join(folder, 'Area'), 'junction'))
       }
     }
     const { got } = await written('area/sub/deeper/b.md')
