@@ -54,7 +54,7 @@ describe('a caret put beside the hidden marker of a block', () => {
       expect(it.now()).toBe(written)
     }
     await it.type('x')
-    expect(it.text()).toBe(written.replace('|', 'x'))
+    expect(it.text()).toBe(written.replaceAll('|', 'x'))
   })
 
   it('rests after a fence and its language, hidden one after the other', async () => {

@@ -47,7 +47,7 @@ describe('a caret put between a drawn bullet and its space', () => {
     const made = await at(before, text => pluginShaped(text.replaceAll(/^\*(?= )/g, '-')))
     expect(made.now()).toBe(after)
     await made.type('x')
-    expect(made.text()).toBe(after.replace('|', 'x'))
+    expect(made.text()).toBe(after.replaceAll('|', 'x'))
   })
 
   it.each([
