@@ -6,9 +6,9 @@ import type { Sets } from './resting.ts'
 // What goes when a selection does, read from the hidden text at its edges and in it. hidden-rules.ts has the acts that take it
 
 // Whether nothing of the line at pos is seen. An empty line is hidden only inside a hidden range, not at its edge. Spaces of
-// the note's own beside hidden text keep the line seen, but not beside a blank widget: a line break taken there puts text
-// the human sees on the line, and the widget would count as a gap in it that the next key takes with the text under it.
-// With going, a widget over text that goes keeps no line seen
+// the note's own beside hidden text keep the line seen, but not beside a blank widget, which draws as nothing or as more of
+// them: nothing there tells the human of its text, so the line break stays and that text joins no line they see. With going,
+// a widget over text that goes keeps no line seen
 export function lineHidden(state: EditorState, sets: Sets, pos: number, going?: Spot): boolean {
   const line = state.doc.lineAt(pos)
   const spot = spotAt(sets, pos)
