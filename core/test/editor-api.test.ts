@@ -99,7 +99,7 @@ describe('a call on the bridge', () => {
   })
 
   it.each(['Alt-ArrowUp', 'Alt-Enter', 'Shift-Alt-F2', 'Ctrl-Alt-Delete', 'Mod-Alt-k', 'Alt-Mod-@', 'Mod-Alt-Shift-1', 'Meta-Alt-k', 'Ctrl-k', 'Ctrl--'])('reads a binding on %s', key => {
-    expect(parseBridgeCall(call('editor.bind', { bindings: [{ key, command: 'kill' }] }))?.args).toEqual({ bindings: [{ key, command: 'kill' }] })
+    expect(parseDrawerCall(call('editor.bind', { bindings: [{ key, command: 'kill' }] }))?.args).toEqual({ bindings: [{ key, command: 'kill' }] })
   })
 
   it.each([
