@@ -473,6 +473,8 @@ export type SecurityList = {
   requests: HeldRequest[]
   identities: ListedIdentity[]
   stopped: StoppedMode | null
+  // The start scanned the plugin folder. Until then plugins of the folder may be missing from the list
+  scanned: boolean
   // The startup flow is due: decided at start while the plugin folder held no plugin and ended for the run once one is
   // installed. Never while hetu is stopped
   startupDue: boolean
