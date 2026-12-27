@@ -1,5 +1,5 @@
 import { Annotation, type EditorState, StateField } from '@codemirror/state'
-import { blankedOut, hullOf, near, type Piece, ruleOn, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
+import { blankedOut, hullOf, near, type Piece, ruleOn, ruleWithin, seenOn, type Spot, spotAt, widgetOn } from './hidden-text.ts'
 import type { Parts } from './parted.ts'
 import { restAt, type Sets } from './resting.ts'
 
@@ -50,6 +50,25 @@ function seenFrom(state: EditorState, sets: Sets, pos: number, bound: number, fo
     if (at !== (forward ? line.to : line.from) || !lineHidden(state, sets, at)) return at
     at += forward ? 1 : -1
   }
+}
+
+// Whether a key that takes a selection's end from one place to another shows the human anything more or less selected: a
+// character, a widget, the end of a line not hidden whole or a rule drawn. A place anywhere on a rule's line takes the rule
+export function showsBetween(state: EditorState, sets: Sets, from: number, to: number): boolean {
+  const [low, high] = from < to ? [from, to] : [to, from]
+  if (low === high) return false
+  if (seenFrom(state, sets, low, high, true) !== high) return true
+  const spot = spotAt(sets, to)
+  return ruleWithin(sets, Math.min(from, spot.from), Math.max(from, spot.to))
+}
+
+// Where the next thing the human sees starts on from a place, or the note's edge, at once however many hidden lines lie
+// between. Going back that is after the break of the line above them, which shows too. The place itself with a rule drawn on
+// the way
+export function pastUnseen(state: EditorState, sets: Sets, from: number, forward: boolean): number {
+  const seen = seenFrom(state, sets, from, forward ? state.doc.length : 0, forward)
+  const to = forward ? seen : Math.max(seen, Math.min(from, state.doc.lineAt(seen).to + 1))
+  return ruleWithin(sets, Math.min(from, to), Math.max(from, to)) ? from : to
 }
 
 // One end of a selection, read from its side of a spot out over the hidden ranges held there. Read again for the other end

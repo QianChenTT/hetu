@@ -418,3 +418,10 @@ export const ruleOn = (sets: readonly DecorationSet[], piece: Piece, element: Sp
   const rule = rules[countOf(rules.length, at => rules[at].from < element.from || rules[at].to < from)]
   return rule !== undefined && rule.to <= element.to && rule.from < to
 })
+
+// Whether a rule is drawn on a whole line within from..to, whichever plugin's
+export const ruleWithin = (sets: readonly DecorationSet[], from: number, to: number): boolean => sets.some(set =>
+  [...indexOf(set).around.rules.values()].some(rules => {
+    const rule = rules[countOf(rules.length, at => rules[at].from < from)]
+    return rule !== undefined && rule.to <= to
+  }))

@@ -8,7 +8,7 @@ import { besidePictures, withPictures } from './picture-deletes.ts'
 import { leaveQuote, likelyMarkers, quoteMarkers } from './quote.ts'
 import { isSeenEmpty, restAt, restIn, type Sets, spotOffHiddenLines, unseenLines, leftByTyping, pastBullet } from './resting.ts'
 import { afterRowDelete, bracketFrom, byCharacter, byElement, byWord, extendedTo, isForward, rowEnd, turnedTo, type KeyStep, type Step } from './steps.ts'
-import { allOf, caretAfter, holdsAll, lineHidden, selectedAll, taken, trimmer } from './taken.ts'
+import { allOf, caretAfter, holdsAll, lineHidden, pastUnseen, selectedAll, showsBetween, taken, trimmer } from './taken.ts'
 import { aimsItself, type Delete, deleteOf, linesOf, replacedOn } from './unbound-deletes.ts'
 
 // The drawer's rules for text a plugin hid, the same for every plugin: the caret never rests inside it nor on a line
@@ -105,6 +105,10 @@ export function move(state: EditorState, sets: Sets, forward: boolean, extend: b
     }
     const was = rest(range.head)
     let at = range.head
+    // A step of CodeMirror's takes a selection's end on until the human sees more or less selected, as a line hidden whole
+    // shows nothing of its own. A step by a character of hetu's takes such lines one at a time (EP-19.106)
+    let shown = !extend || step === undefined
+    let last = range.head
     do {
       const spot = spotAt(sets, at)
       const edge = forward ? spot.to : spot.from
@@ -117,10 +121,16 @@ export function move(state: EditorState, sets: Sets, forward: boolean, extend: b
       }
       at = next
       head = rest(at)
+      if (!shown && (forward ? head > last : head < last)) {
+        shown = showsBetween(state, sets, last, head)
+        // Once, as with a rule further on each would read all the lines up to it again
+        if (!shown && last === range.head) at = pastUnseen(state, sets, head, forward)
+        last = head
+      }
       // With every line on to the note's edge hidden whole nothing further is seen, so each is asked about once
       const place = spotAt(sets, at)
       if (!extend && spotOffHiddenLines(state, sets, place, !forward) === null && spotOffHiddenLines(state, sets, place, forward) !== null) break
-    } while (forward ? head <= was : head >= was)
+    } while (!shown || (forward ? head <= was : head >= was))
   }
   return { selection: extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head), scrollIntoView: true, userEvent: 'select' }
 }
