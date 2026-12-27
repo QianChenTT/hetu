@@ -9,7 +9,7 @@ import { buildPlugin } from '../../sdk/build/esbuild.ts'
 import { filesFor, workerManifest, writeFolder, writeApproved } from '../plugins-manager-fakes.ts'
 import { typeThroughMain } from '../tier0/input.ts'
 import { CORE_ANSWER, DRAWN, FIRST_IN_LINE_WAIT, SETTLED } from '../waits.ts'
-import { cleanup, editorPage, exists, launch, logged, noteTab, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize, tabOn } from './helpers.ts'
+import { cleanup, editorPage, exists, launch, logged, noteTab, pageAt, records, temp, tick, until, visibleWindows, workersPage, openByHand, writeOpener, resize, tabOn, toMain } from './helpers.ts'
 
 // Plugins drawing to mislead or to take what the human types, as the review of the views tried them, and writing notes
 // before the human's Confirm or past the folder the human narrowed them to, each held
@@ -1660,6 +1660,8 @@ describe('a view frame', () => {
     if (where === 'a view in front of the note') {
       await typeThroughMain(app, [shortcut], 0)
       await until(() => focusIsInBox(editor))
+      // It opens on a side, where the note stays on screen and gets focus back, so it is put over the note
+      await toMain(editor, 'Finder')
     }
     await pointerReaches(editor, said)
     await pressInFrame(editor, said)
