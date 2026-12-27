@@ -2,13 +2,14 @@
 import { EditorSelection, EditorState, StateEffect } from '@codemirror/state'
 import { describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
-import { linesOf } from '../frontend/editor/unbound-deletes.ts'
 import { editorOn } from './hidden-view.ts'
 
 // The deletes of the Mac's keys that no binding has, such as Shift+Delete and Ctrl+Backspace (EP-19.98). The browser says
 // what it is about to do, and beside hidden text the rules do it in its place. Marks as the hidden-marks plugin sends them
 
 const { note } = await editorOn('mac')
+// After the platform is set, which CodeMirror reads as it loads
+const { linesOf } = await import('../frontend/editor/unbound-deletes.ts')
 
 const strong = (from: number, to: number, group: string): Mark[] => [
   { kind: 'mark', from, to, style: 'strong' }, { kind: 'hide', from, to: from + 2, group, edge: 'open' }, { kind: 'hide', from: to - 2, to, group, edge: 'close' },
