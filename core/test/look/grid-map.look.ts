@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { SAID_MS } from '../../frontend/editor/layout/grid-page/undo.ts'
 import { benchSuite, hasPlugins } from './bench-page.ts'
-import { gridBench } from './grid-bench.ts'
+import { type Bench, gridBench } from './grid-bench.ts'
 
 // What is done with the bench's windows by keyboard alone: Arrange and its map, the views behind `+n` and Tab over the screen
 
@@ -70,7 +71,7 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
     await press(ARRANGE)
     await toBlock(LINKS)
     await press('Enter')
-    expect((await said())[0]).toBe('Links picked up: arrows aim, Enter drops, Escape puts it down')
+    expect((await said())[0]).toBe('Links picked up')
     await press('ArrowLeft')
     const first = (await said())[0]
     await press('ArrowDown')
@@ -192,11 +193,133 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, its map'), () =>
     expect([await mapped(), (await windows()).includes(SEARCH), await focus()]).toEqual([SHUT, true, 'input'])
   })
 
+  it('takes the focus the page would give the note as Real text closes over it, and Escape there closes that alone', async () => {
+    await open('grid-split')
+    await inNote()
+    for (const shuts of ['ControlOrMeta+/', 'Escape']) {
+      await press(ARRANGE)
+      await toBlock(LINKS)
+      await press('ControlOrMeta+/')
+      expect(await page().evaluate(() => document.activeElement?.closest('#page-layers') !== null), shuts).toBe(true)
+      await press(shuts)
+      expect([await page().locator('#raw').isVisible(), await mapped(), await held()], shuts).toEqual([false, OPEN, `block ${LINKS}`])
+      // Its keys are the map's again
+      await press('Enter')
+      expect(await page().locator(`[data-grid-block="${LINKS}"]`).getAttribute('data-carried'), shuts).toBe('')
+      await press('Escape', 'Escape')
+      expect([await mapped(), await focus()], shuts).toEqual([SHUT, 'note'])
+    }
+  })
+
+  it('keeps focus on its block through a press on nothing of it', async () => {
+    await open('grid-split')
+    await press(ARRANGE)
+    await toBlock(LINKS)
+    const files = (await page().locator(`[data-grid-block="${FILES}"]`).boundingBox())!
+    const under = (await page().locator('#raw-open').boundingBox())!
+    // Between two blocks, and on a button of the bar
+    for (const { x, y } of [{ x: files.x + files.width + 4, y: files.y + 200 }, { x: under.x + 8, y: under.y + 8 }]) {
+      await page().mouse.click(x, y)
+      await settled()
+      expect([await mapped(), await held()]).toEqual([OPEN, `block ${LINKS}`])
+    }
+  })
+
+  it('has every button of the bar but its own inert, one drawn while it stands too, and none once it is shut', async () => {
+    await open('grid-split')
+    const inert = () => page().locator('#bar button').evaluateAll(all => all.filter(each => each.closest('.window-controls') === null).map(each => `${each.id} ${each.closest('[inert]') !== null}`))
+    const said = (inert: boolean) => ['raw-open', 'views', 'security', 'late', 'arrange'].map(id => `${id} ${id !== 'arrange' && inert}`)
+    await press(ARRANGE)
+    await page().evaluate(() => {
+      document.getElementById('security')!.after(Object.assign(document.createElement('button'), { id: 'late', textContent: 'Late' }))
+    })
+    await expect.poll(inert).toEqual(said(true))
+    await press(ARRANGE)
+    expect(await inert()).toEqual(said(false))
+  })
+
+  it('types nothing of the Enter that drops and is held on as the note has focus again', async () => {
+    await open('grid-split')
+    const text = await inNote()
+    await press(ARRANGE)
+    await toBlock(LINKS)
+    await press('Enter', 'ArrowLeft', 'ArrowDown')
+    for (let times = 0; times < 4; times++) await page().keyboard.down('Enter')
+    await page().keyboard.up('Enter')
+    await still()
+    expect([await mapped(), await focus(), await noteText()]).toEqual([SHUT, 'note', text])
+  })
+
+  it('goes with the grid as the plain layout stands in, and leaves nothing inert', async () => {
+    await open('grid-split')
+    await inNote()
+    await press(ARRANGE)
+    await page().evaluate(() => { (window as unknown as Bench).benchDoor = 'nothing' })
+    await page().setViewportSize({ width: 1270, height: 800 })
+    await expect.poll(() => page().locator('[data-grid-room]').count()).toBe(0)
+    await settled()
+    expect([await mapped(), await page().locator('[inert]').count(), await focus()]).toEqual([SHUT, 0, 'note'])
+    // Nor is it there again as the grid is back
+    await page().evaluate(() => { (window as unknown as Bench).benchDoor = null })
+    await page().setViewportSize({ width: 1280, height: 800 })
+    await expect.poll(() => page().locator('[data-grid-room]').count()).toBe(1)
+    expect(await mapped()).toEqual(SHUT)
+  })
+
+  it.each([900, 1280])('says what its keys do for as long as it stands, whole at %s px, and what is picked up whole in the bar', async width => {
+    await open('grid-split', '', { width, height: 700 })
+    const hint = page().locator('.grid-hint')
+    const whole = (at: string) => page().locator(at).evaluate(each => {
+      const { left, right, top, bottom } = each.getBoundingClientRect()
+      const inside = each.closest('.grid-map, #bar')!.getBoundingClientRect()
+      return each.scrollWidth <= each.clientWidth && left >= inside.left && right <= inside.right && top >= inside.top && bottom <= inside.bottom
+    })
+    await press(ARRANGE)
+    await toBlock(LINKS)
+    const text = 'Drag or Enter to move. Escape leaves'
+    expect([await hint.textContent(), await whole('.grid-hint'), await said()]).toEqual([text, true, ['', false]])
+    await page().waitForTimeout(SAID_MS + 600) // The bar's own lines go by then, and this one says that it stays only by standing
+    expect(await hint.textContent()).toBe(text)
+    await press('Enter')
+    expect([await hint.textContent(), await whole('.grid-hint')]).toEqual(['Arrows aim, Enter drops, Escape puts it down', true])
+    expect([(await said())[0], await whole('.grid-said')]).toEqual(['Links picked up', true])
+    await press('Escape')
+    expect([await hint.textContent(), await mapped()]).toEqual([text, OPEN])
+  })
+
   it('stays shut under a layer of the page’s own', async () => {
     await open('grid-split')
     await press('ControlOrMeta+/')
     await press(ARRANGE)
     expect(await mapped()).toEqual(SHUT)
+  })
+})
+
+describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, a plugin’s title in what hetu says'), () => {
+  const title = async (view: string, title: string) => {
+    const instance = await page().evaluate(view => document.querySelector<HTMLElement>(`[data-grid-window="${view}"] .grid-body`)!.dataset.of, view)
+    await page().evaluate(([plugin, instance, title]) => (window as unknown as Bench).benchCall(plugin!, 'view.title', { instance, title }), [view.split('/')[0], instance, title])
+    await expect.poll(() => page().locator(`[data-grid-window="${view}"] .grid-name`).first().textContent()).toBe(title)
+  }
+  // The words at a place as they are drawn, each run with its colour and whether its direction is its own
+  const runs = (at: string) => page().locator(at).evaluate(each => {
+    const ink = getComputedStyle(document.querySelector('.grid-map .grid-name')!).color
+    return [...each.childNodes].map(run => {
+      const { color, unicodeBidi } = getComputedStyle(run instanceof Element ? run : each)
+      return `${run.textContent}|${color === ink ? 'ink' : 'tone'}|${unicodeBidi === 'isolate'}`
+    })
+  })
+
+  it('is in ink and a run of its own in the bar and over the drop, with its owner where it reads as hetu’s, and hetu’s words are neither', async () => {
+    await open('grid-split', '', { width: 1700, height: 1000 })
+    await title(FILES, 'שלום 2')
+    await title(LINKS, 'the note')
+    await press(ARRANGE)
+    await toBlock(LINKS)
+    await press('Enter')
+    for (let steps = 0; steps < 12 && !/ (joins|tab) /.test((await said())[0] as string); steps++) await press('ArrowLeft')
+    const place = ['שלום 2|ink|true', ', the note moves|tone|false']
+    expect([await runs('.grid-said'), await runs('.grid-drop > span')]).toEqual([['links · |tone|false', 'the note|ink|true', ' joins |tone|false', ...place], ['joins |tone|false', ...place]])
   })
 })
 

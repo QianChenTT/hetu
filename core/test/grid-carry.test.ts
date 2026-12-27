@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Arrangement, type Box, EDITOR, HEAD, type Key, leavesOf, MAX_SPLIT_DEPTH, type Node } from '../frontend/editor/layout/grid/index.ts'
 import type { Direction, Point } from '../frontend/editor/layout/grid-page/zones.ts'
-import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
+import { column, FILES, FOOT, HISTORY, leaf, LINKS, NOTE, pageOf, plain, row, SEARCH, stored, tabbed, view, WIDE } from './grid-page-fixture.ts'
 
 // A window or a tab carried and dropped, by the pointer and by keys, with no DOM
 
@@ -20,9 +20,12 @@ function at(page: Page, key: Key, part: Part = 'middle'): Point {
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
   return { middle: { x, y }, left: { x: box.x + 20, y }, right: { x: box.x + box.width - 20, y }, top: { x, y: box.y + 30 }, bottom: { x, y: box.y + box.height - 20 } }[part]
 }
-const over = (page: Page) => page.grid.snapshot().carried!.over
-const line = (page: Page) => page.grid.snapshot().said
-const said = (page: Page) => [page.grid.snapshot().said, page.grid.snapshot().undo]
+const over = (page: Page) => {
+  const { over } = page.grid.snapshot().carried!
+  return over === null ? null : { ...over, words: plain(over.words) }
+}
+const line = (page: Page) => plain(page.grid.snapshot().said)
+const said = (page: Page) => [plain(page.grid.snapshot().said), page.grid.snapshot().undo]
 const boxes = (page: Page) => JSON.stringify([[...page.grid.snapshot().fitted.windows].sort(), [...page.grid.snapshot().fitted.strips].sort()])
 const take = (page: Page, key: Key, whole = false) => page.grid.carryFrom(key, whole, { x: (page.size(key)?.x ?? 0) + 40, y: (page.size(key)?.y ?? 0) + 10 })
 function drop(page: Page, point: Point): void {
@@ -195,7 +198,7 @@ describe('a window picked up by a key', () => {
   it('is aimed by the arrows, a window’s middle and then its side, and dropped', () => {
     const page = pageOf(THREE, all, LARGE)
     page.grid.carryFrom(LINKS, true, null)
-    expect(line(page)).toBe('links picked up: arrows aim, Enter drops, Escape puts it down')
+    expect(line(page)).toBe('links picked up')
     expect(page.grid.snapshot().dragging).toBeNull()
     const aims = (['left', 'left', 'left', 'left', 'left', 'right', 'down'] as const).map(way => {
       steer(page, way)
@@ -274,7 +277,7 @@ describe('the map', () => {
   it('ends with what is dropped in it, and leaves focus to who closes it', () => {
     const page = pageOf(THREE, all, LARGE)
     page.grid.arrange(true)
-    expect([page.grid.snapshot().arranging, line(page)]).toEqual([true, 'Drag or Enter to move. Escape leaves'])
+    expect([page.grid.snapshot().arranging, line(page)]).toEqual([true, ''])
     take(page, LINKS)
     drop(page, at(page, FILES, 'bottom'))
     expect([page.grid.snapshot().arranging, page.grid.focusWanted(), page.writes.length]).toEqual([false, null, 1])
