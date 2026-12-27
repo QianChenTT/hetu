@@ -130,6 +130,41 @@ describe('a click near a line hidden whole', () => {
   })
 })
 
+// EP-19.73: hidden lines with an empty line between them show as its one row. A click there or an arrow took the caret to the
+// far end of the hidden text and the letter went into it
+describe('the empty line between two hidden blocks', () => {
+  const FRONT = '---\nt: x\n---\n'
+  const DEFINITIONS = '\n[^1]: a\n[^2]: b'
+  it.each([['at the start of the note', ''], ['below a line of text', 'top\n']])('takes the letter after a click left or right on its row and after an arrow, %s', async (_where, above) => {
+    const text = `${above}${FRONT}${DEFINITIONS}`
+    const row = above.length + FRONT.length
+    for (const way of ['left', 'right', 'ArrowDown', 'ArrowRight']) {
+      const { editor, folder, plugin } = await started(text, { marks: read })
+      expect(await (await plugin('marks')).marks([hide(above.length, row), { ...hide(row, text.length), group: 'definitions', edge: 'close' }])).toBe(null)
+      await caretAt(editor, 0)
+      if (way.startsWith('Arrow')) {
+        // From the end of the line above, or in place where there is none
+        await caretAt(editor, Math.max(above.length - 1, 0))
+        await editor.keyboard.press(way)
+      } else {
+        // The row drawn below the text above, the only one with none
+        const line = (await editor.locator('.editor:not([hidden]) .cm-line').last().boundingBox())!
+        expect(line.height).toBeGreaterThan(0)
+        await editor.mouse.click(way === 'left' ? line.x + 1 : line.x + line.width - 5, line.y + line.height / 2)
+      }
+      await settle(editor)
+      expect((await state(editor)).head, way).toBe(row)
+      await editor.keyboard.type('Z')
+      await settle(editor)
+      const typed = `${text.slice(0, row)}Z${text.slice(row)}`
+      expect(await doc(editor), way).toBe(typed)
+      await editor.keyboard.press('ControlOrMeta+s')
+      await until(async () => await onDisk(folder) === typed, 'the note on disk')
+      await cleanup()
+    }
+  })
+})
+
 describe('a line hidden whole that ends the note', () => {
   const RULE = 'Title\n---'
   it('is never left on by ArrowRight from the line above, and the key lands where the caret is', async () => {
