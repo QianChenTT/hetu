@@ -235,7 +235,7 @@ describe('events the window missed past its credits', () => {
       expect((await turns(sent, length)).slice(0, 6)).toEqual(['editor.frame', 'gate.reach', 'editor.frame', 'gate.reach', 'editor.frame', 'gate.reach'])
     })
 
-    it('lets a frame ahead of checks alone, not of what else waits before it', async () => {
+    it('lets a frame ahead only while a check of a note is first in line', async () => {
       const { sent, ask } = linked()
       ask('alpha', 400)
       const { length } = sent
@@ -243,6 +243,29 @@ describe('events the window missed past its credits', () => {
       ask('alpha', 1)
       ask('alpha', 1, 'editor.frame')
       expect(await turns(sent, length)).toEqual(['editor.viewKeys', 'editor.frame', 'gate.reach'])
+    })
+
+    it('then lets it past all that waits behind that check too', async () => {
+      const { sent, ask } = linked()
+      ask('alpha', 400)
+      const { length } = sent
+      ask('alpha', 1)
+      ask('alpha', 1, 'editor.frameGone')
+      ask('alpha', 1, 'editor.viewKeys')
+      ask('alpha', 1, 'editor.frame')
+      expect(await turns(sent, length)).toEqual(['editor.frame', 'gate.reach', 'editor.frameGone', 'editor.viewKeys'])
+    })
+
+    it('keeps what a plugin\'s views wait for in the order asked among itself', async () => {
+      const { link, sent, ask } = linked()
+      ask('alpha', 500)
+      for (const frame of ['a', 'b']) {
+        void link.call('gate.reach', { plugin: 'alpha' })
+        void link.call('editor.frame', { plugin: 'alpha', frame })
+      }
+      const { length } = sent
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(sent.slice(length).filter(one => one.path === undefined).map(one => one.action)).toEqual(['gate.reach', 'editor.frame', 'gate.reach', 'editor.frame'])
     })
 
     it('holds nothing back at a normal pace', () => {
