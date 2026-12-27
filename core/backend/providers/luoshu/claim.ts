@@ -23,6 +23,7 @@ const keptBeside = (target: string) => path.join(path.dirname(target), `.${path.
 // text still being written through a handle it opened before the rename once hetu has looked. version is the hash of a
 // file hetu made itself, which has no name to go back to
 export async function renamedOnto(source: string, target: string, version?: string): Promise<void> {
+  const sent = await lstat(source, { bigint: true })
   let claim: FileHandle
   try {
     claim = await open(target, 'wx+')
@@ -53,7 +54,7 @@ export async function renamedOnto(source: string, target: string, version?: stri
     await syncDir(path.dirname(target)).catch(() => {})
     // The file has landed, so a claim that can't be looked at is no failure
     const replaced = await claim.stat({ bigint: true }).catch(() => null)
-    if (replaced !== null && replaced.size > 0n && await givenBack(claim, source, target, version)) throw stale
+    if (replaced !== null && replaced.size > 0n && await givenBack(claim, source, target, sent, version)) throw stale
   } finally {
     await claim.close()
   }
@@ -107,7 +108,7 @@ async function claimTakenBack(target: string, claim: BigIntStats): Promise<void>
 
 // The text written into a claim the rename replaced, back at the name it was written to and the landed file back where
 // it came from. Copied out first, under a name nothing removes. false when the file stays landed
-async function givenBack(claim: FileHandle, source: string, target: string, version: string | undefined): Promise<boolean> {
+async function givenBack(claim: FileHandle, source: string, target: string, sent: BigIntStats, version: string | undefined): Promise<boolean> {
   const kept = keptBeside(target)
   try {
     const copy = await open(kept, 'wx')
@@ -117,6 +118,10 @@ async function givenBack(claim: FileHandle, source: string, target: string, vers
       await copy.close()
     }
     const there = await hashAt(target)
+    // A moved note has no hash to compare, so its size and file id. On exFAT and FAT an empty file's id changes with
+    // its name
+    const now = version === undefined ? await lookedAt(target) : sent
+    if (now === null || now.size !== sent.size || (sent.size > 0n && now.ino !== sent.ino)) throw new Error('the name was written since')
     if (there !== null && there === await hashAt(kept)) {
       // The name holds the same text, so the copy goes. The landed file's own bytes are what a volume shows that
       // answers an open handle by its path, other ones a second save of the text by the other program
@@ -135,8 +140,8 @@ async function givenBack(claim: FileHandle, source: string, target: string, vers
       })
       throw new Error('the name was written since')
     }
-    await renamedOnto(kept, target)
     if (version !== undefined) await unlink(back).catch(() => {})
+    await renamedOnto(kept, target)
     await syncDir(path.dirname(target))
     return true
   } catch (err) {
