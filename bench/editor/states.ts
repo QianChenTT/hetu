@@ -9,8 +9,8 @@ export type Step =
   | { scroll: number }
   // Type text into the note in front as the human would
   | { type: string }
-  // A key the page takes: Mod-s saves, Mod-/ shows the raw view
-  | { key: 'Mod-s' | 'Mod-/' }
+  // A key the page takes: Mod-s saves, Mod-/ shows the raw view, Mod-\ the map of the windows
+  | { key: 'Mod-s' | 'Mod-/' | 'Mod-\\' }
   // Wait, in milliseconds
   | { wait: number }
   // Press a button of the core layer by its text, such as Views
@@ -39,8 +39,10 @@ const LINKS = 'links/links'
 const FOOTNOTES = 'footnotes/footnotes'
 const IMAGES = 'images/images'
 const HISTORY = 'note-history/history'
-type Tree = { kind: 'leaf', key: string } | { kind: 'split', axis: 'row' | 'column', children: Tree[] }
+type Tree = { kind: 'leaf', key: string, tabs?: string[] } | { kind: 'split', axis: 'row' | 'column', children: Tree[] }
 const leaf = (key: string): Tree => ({ kind: 'leaf', key })
+// A window of several views, the first shown
+const tabbed = (...tabs: string[]): Tree => ({ kind: 'leaf', key: tabs[0]!, tabs })
 const row = (...children: Tree[]): Tree => ({ kind: 'split', axis: 'row', children })
 const column = (...children: Tree[]): Tree => ({ kind: 'split', axis: 'column', children })
 const EDITOR = leaf('editor')
@@ -246,6 +248,13 @@ export const states: Record<string, State> = {
     'Grid: Files left, the editor with Footnotes under it, Links right', ['file-explorer', 'links', 'footnotes'], ['Home.md', 'Projects/Alpha/Plan.md'],
     row(leaf(FILES), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
   ),
+  'grid-frames': {
+    ...inGrid(
+      'Grid: as split, Links and Footnotes drawn by frames of another site', ['file-explorer', 'links', 'footnotes'], ['Home.md'],
+      row(leaf(FILES), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
+    ),
+    frames: ['links', 'footnotes'],
+  },
   'grid-crowded': inGrid(
     'Grid: the editor and six views, some of which wait for room at 900 × 700', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'hidden-marks', 'note-history'], ['Home.md'],
     row(leaf(FILES), leaf(SEARCH), column(EDITOR, row(leaf(FOOTNOTES), leaf(IMAGES))), leaf(LINKS), leaf(HISTORY)), [FILES, FOOTNOTES, HISTORY, IMAGES, LINKS, SEARCH],
@@ -254,6 +263,35 @@ export const states: Record<string, State> = {
     'Grid: Files over Search folded whole at the left, Footnotes folded under the editor, Links open', ['file-explorer', 'search', 'links', 'footnotes'], ['Home.md', 'Projects/Alpha/Plan.md'],
     row(column(leaf(FILES), leaf(SEARCH)), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)), [], [FILES, SEARCH, FOOTNOTES],
   ),
+  'grid-tabs': inGrid(
+    'Grid: Files, Search and Links as tabs of one window, the editor over Footnotes and Images', ['file-explorer', 'search', 'links', 'footnotes', 'images'], ['Home.md', 'Projects/Alpha/Plan.md'],
+    row(tabbed(FILES, SEARCH, LINKS), column(EDITOR, tabbed(FOOTNOTES, IMAGES))),
+  ),
+  'grid-tabs-many': inGrid(
+    'Grid: six views in one window, some of them behind +n', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'note-history'], ['Home.md'],
+    row(tabbed(FILES, SEARCH, LINKS, FOOTNOTES, IMAGES, HISTORY), EDITOR),
+  ),
+  'grid-tabs-named': {
+    ...inGrid(
+      'Grid: as tabs-many, Search naming its view Links', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'note-history'], ['Home.md'],
+      row(tabbed(FILES, SEARCH, LINKS, FOOTNOTES, IMAGES, HISTORY), EDITOR),
+    ),
+    declares: { ...SHAPES, [SEARCH]: { ...SHAPES[SEARCH], title: 'Links' } },
+  },
+  'grid-tabs-frames': {
+    ...inGrid(
+      'Grid: five views in one window, some of them behind +n, beside Links drawn by a frame of another site', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'note-history'], ['Home.md'],
+      row(tabbed(FILES, SEARCH, FOOTNOTES, IMAGES, HISTORY), EDITOR, leaf(LINKS)),
+    ),
+    frames: ['links'],
+  },
+  'grid-arrange': {
+    ...inGrid(
+      'Grid: Arrange open, the map of the windows', ['file-explorer', 'search', 'links', 'footnotes'], ['Home.md'],
+      row(tabbed(FILES, SEARCH), column(EDITOR, leaf(FOOTNOTES)), leaf(LINKS)),
+    ),
+    steps: [{ key: 'Mod-\\' }],
+  },
   'grid-shortcut': {
     ...inGrid('Grid: Files and the editor, Search by its shortcut Mod+P', ['file-explorer', 'search'], ['Home.md'], row(leaf(FILES), EDITOR)),
     declares: { ...SHAPES, [SEARCH]: { ...SHAPES[SEARCH], opens: { key: 'Mod-p', focus: 'words' } } },

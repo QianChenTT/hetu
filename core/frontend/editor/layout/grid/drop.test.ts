@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { EDITOR, drop, fit, fits, fold, onBorder, shelve, editorWith, unfold, verdictOf, zoneAt } from './index.ts'
-import type { Arrangement, Dropped } from './index.ts'
+import { EDITOR, MAX_SPLIT_DEPTH, MAX_WINDOWS, drop, fit, fits, fold, onBorder, shelve, editorWith, unfold, verdictOf, zoneAt } from './index.ts'
+import type { Arrangement, Dropped, Key, Node } from './index.ts'
 import { column, leaf, row, sizeOf, withRoot } from './fixture.ts'
 
 const room = { width: 1920, height: 1080 }
@@ -243,5 +243,33 @@ describe('a window’s own side zones', () => {
     expect(zoneAt(box, { x: 230, y: 300 }, true)).toBe('right')
     expect(zoneAt(box, { x: 125, y: 300 }, true)).toBe('middle')
     expect(zoneAt(box, { x: 30, y: 300 })).toBe('middle')
+  })
+})
+
+describe('what the storage can hold', () => {
+  // Splits in splits, a window beside each, down to the note
+  const nested = (depth: number): Node => {
+    let node: Node = leaf(EDITOR)
+    for (let i = depth; i >= 1; i--) node = { kind: 'split', axis: i % 2 === 1 ? 'row' : 'column', children: [leaf(`p/v${i}`), node] }
+    return node
+  }
+  const huge = { width: 100_000, height: 100_000 }
+  const onto = (root: Node, zone: 'left' | 'top') => {
+    const arrangement = withRoot(root, { shelf: [{ key: 'links', by: 'hand' }] })
+    const done = drop(arrangement, 'links', EDITOR, zone, fit(arrangement, sizeOf, huge), sizeOf)
+    return done.ok ? 'ok' : done.why
+  }
+
+  it('is all a drop makes: splits as deep as that and none deeper', () => {
+    // Along the way of the split the note stands in it nests no deeper
+    expect(onto(nested(MAX_SPLIT_DEPTH), 'left')).toBe('too-deep')
+    expect(onto(nested(MAX_SPLIT_DEPTH), 'top')).toBe('ok')
+    expect(onto(nested(MAX_SPLIT_DEPTH - 1), 'top')).toBe('ok')
+  })
+
+  it('and no more windows than it reads back', () => {
+    const many = (count: number) => row(leaf(EDITOR), ...Array.from({ length: count - 1 }, (_, i) => leaf(`p/w${i}`)))
+    expect(onto(many(MAX_WINDOWS), 'left')).toBe('too-many')
+    expect(onto(many(MAX_WINDOWS - 1), 'left')).toBe('ok')
   })
 })

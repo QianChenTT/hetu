@@ -86,6 +86,11 @@ const fake: MakeDrawer = async context => {
       const instance = drawer.front()!
       drawer.clickTable(instance, drawer.tables(instance)[nth]!.from)
     },
+    images: async () => drawer.images(drawer.front()!).map(image => image.alt),
+    imageClick: async nth => {
+      const instance = drawer.front()!
+      drawer.clickImage(instance, drawer.images(instance)[nth]!.from)
+    },
     topClick: async () => {
       drawer.pressedElsewhere()
       drawer.placeCaret(drawer.front()!, 0)

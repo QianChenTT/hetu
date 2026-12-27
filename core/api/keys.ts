@@ -4,7 +4,7 @@
 // A key event as both sides see it
 export type Pressed = { key: string, ctrlKey: boolean, metaKey: boolean, altKey: boolean, shiftKey: boolean }
 
-export const CORE_KEY_NAMES = Object.freeze(['raw', 'save', 'quit'] as const)
+export const CORE_KEY_NAMES = Object.freeze(['raw', 'save', 'quit', 'arrange'] as const)
 export type CoreKey = typeof CORE_KEY_NAMES[number]
 
 const printableAscii = /^[ -~]$/
@@ -23,21 +23,28 @@ export function pressedLetter(event: { key: string, code: string }, letter: stri
 // Dvorak with its national versions type ; there too and quit on it, as one press can't tell them from a Greek one
 const quitTypes: readonly string[] = Object.freeze([';', ','])
 
-// The core keys as the page takes them, before CodeMirror and any binding: Mod with /, S or Q and no Alt. S and Q are
+// What the physical Backslash types on a layout that has \ elsewhere and may be bound there: a Latin letter, a digit, or a
+// bracket, as on a Japanese and a Brazilian layout, which the note indents by
+const backslashTypes = /^[\p{Script=Latin}\d[\]]$/u
+
+// The core keys as the page takes them, before CodeMirror and any binding: Mod with /, S, Q or \ and no Alt. S and Q are
 // read as pressedLetter reads a letter, so an AZERTY or Dvorak layout saves and quits by the letters it types. The raw
 // view takes / typed, with or without Shift, as on a German layout, or the physical Slash unless a Latin letter is typed
-// there, which leaves Dvorak its Mod+Z. S and Q take no Shift, which plugins may bind. Mod+P is a plugin's to bind
+// there, which leaves Dvorak its Mod+Z. S and Q take no Shift, which plugins may bind. Mod+P is a plugin's to bind.
+// Arrange takes \ typed, or the physical Backslash where a layout types other punctuation, as # on a German one, whose \ needs
+// AltGr. It takes no Shift, which leaves the note its jump to the matching bracket
 export function coreKeyOf(event: Pressed & { code: string }, mac: boolean): CoreKey | null {
   if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey) return null
   if (event.key === '/' || (event.code === 'Slash' && !latinLetter.test(event.key))) return 'raw'
   if (event.shiftKey) return null
   if (pressedLetter(event, 's', 'KeyS')) return 'save'
   if (pressedLetter(event, 'q', 'KeyQ', quitTypes)) return 'quit'
+  if (event.key === '\\' || (event.code === 'Backslash' && !backslashTypes.test(event.key))) return 'arrange'
   return null
 }
 
-// The core keys by name, taken before CodeMirror or any binding: the raw view, save and Quit
-export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q'])
+// The core keys by name, taken before CodeMirror or any binding: the raw view, save, Quit and Arrange
+export const CORE_KEYS: readonly string[] = Object.freeze(['Mod-/', 'Mod-s', 'Mod-q', 'Mod-\\'])
 // No binding and no view's shortcut takes these: the core keys, the raw view's key where / needs Shift, the editor's own
 // copy, cut, paste, undo, redo and select all, the tabs' close, reopen, next and previous, and Mod-1, kept for a key of
 // hetu's own that moves focus to the note. Ctrl+Tab is named Mod-Tab off macOS

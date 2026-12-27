@@ -4,16 +4,11 @@
 // anything lays the tree out
 import * as z from 'zod'
 import { MAX_ARRANGED, viewKey } from '../../settings.ts'
-import { type Arrangement, EDITOR, editorWith, type KeptSizes, type Key, type Leaf, leavesOf, type Node, type Place, rankOrder, shelveForRoom, tabsOf, tidy, type Waiting, windowsOf } from '../grid/index.ts'
+import { type Arrangement, EDITOR, editorWith, type KeptSizes, type Key, type Leaf, leavesOf, MAX_SPLIT_DEPTH, MAX_WINDOWS, type Node, type Place, rankOrder, shelveForRoom, tabsOf, tidy, type Waiting, windowsOf } from '../grid/index.ts'
 import { BOTTOM_DEFAULT, type Column, readColumns, SIDE_DEFAULT } from '../stored-columns.ts'
 
-// Windows the tree read back holds at most, the note's among them. The fit tries every window against every other, so a
-// tree of hundreds would hold the page for seconds each time it is drawn
-export const MAX_WINDOWS = 64
 // Views a stored tree may name. Past it the tree is broken, which bounds what reading a hostile one costs
 export const MAX_READ_VIEWS = 4 * MAX_ARRANGED
-// How many splits deep a stored tree may nest
-export const MAX_SPLIT_DEPTH = 32
 // The most a stored size may be, px
 export const MAX_PX = 1_000_000
 // The newest stamp read back. One near the largest safe integer would leave no room for the next, so every later use would tie

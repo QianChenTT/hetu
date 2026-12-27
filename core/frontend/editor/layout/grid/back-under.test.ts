@@ -60,3 +60,33 @@ describe('a view put away from along several windows', () => {
     expect(back(away(away(under, 'links'), 'files'), 'links')).toEqual(row(column(leaf('search'), leaf('links')), leaf(EDITOR)))
   })
 })
+
+// How deep the note stands changes as others leave, so the count of splits up from it alone names another part
+describe('a view put away from beside a part that holds the note', () => {
+  it('comes back between that part and the window past it, once another left the part', () => {
+    const stack = withRoot(column(row(leaf('files'), column(leaf(EDITOR), leaf('footnotes'))), leaf('links'), leaf('images')))
+    expect(back(away(away(stack, 'links'), 'footnotes'), 'links')).toEqual(column(row(leaf('files'), leaf(EDITOR)), leaf('links'), leaf('images')))
+    expect(back(away(stack, 'links'), 'links')).toEqual(stack.root)
+  })
+
+  it('and never under a window that stood beside them both', () => {
+    const three = withRoot(row(leaf('history'), column(row(leaf('files'), leaf(EDITOR)), leaf('links'))))
+    expect(back(away(three, 'links'), 'links')).toEqual(three.root)
+  })
+
+  it('and under the whole of it once the part holds more than it did', () => {
+    const two = withRoot(column(row(leaf('files'), leaf(EDITOR)), leaf('links')))
+    const waiting = away(two, 'links')
+    const more = { ...waiting, root: row(leaf('files'), column(leaf(EDITOR), leaf('search'))) }
+    expect(back(more, 'links')).toEqual(column(more.root, leaf('links')))
+  })
+
+  it('over it, at its side and with nothing left it stood along the same', () => {
+    const over = withRoot(column(leaf('images'), leaf('links'), row(leaf('files'), column(leaf('footnotes'), leaf(EDITOR)))))
+    expect(back(away(away(over, 'links'), 'footnotes'), 'links')).toEqual(column(leaf('images'), leaf('links'), row(leaf('files'), leaf(EDITOR))))
+    const side = withRoot(row(column(leaf('files'), row(leaf(EDITOR), leaf('footnotes'))), leaf('links'), leaf('images')))
+    expect(back(away(away(side, 'links'), 'footnotes'), 'links')).toEqual(row(column(leaf('files'), leaf(EDITOR)), leaf('links'), leaf('images')))
+    const none = withRoot(column(row(column(leaf(EDITOR), leaf('footnotes')), leaf('files')), leaf('links'), leaf('images')))
+    expect(back(away(away(away(none, 'links'), 'footnotes'), 'files'), 'links')).toEqual(column(leaf(EDITOR), leaf('links'), leaf('images')))
+  })
+})

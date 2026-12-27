@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bench pane</title>
+<style>
+  body { margin: 0; padding: 12px; font: 13px/28px ui-monospace, monospace; background: light-dark(#fff, #111); color: light-dark(#222, #ddd); color-scheme: light dark; height: 2000px; }
+</style>
+<p id="who"></p>
+<input aria-label="typed here">
+<script>
+  // A plugin's own page as the bench stands in for it: it does nothing but keep what it hears, by name, for a test
+  document.getElementById('who').textContent = `bench stand-in: a frame of ${new URLSearchParams(location.search).get('plugin')}`
+  window.heard = []
+  const keep = event => window.heard.push(event.type)
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointerover', 'pointerenter', 'pointerout', 'pointercancel', 'mousedown', 'mousemove', 'mouseup', 'mouseover', 'click', 'wheel', 'scroll', 'keydown', 'keyup', 'input', 'focus', 'blur', 'dragstart', 'dragover', 'drop', 'touchstart', 'touchmove']) {
+    window.addEventListener(type, keep, { capture: true, passive: true })
+  }
+</script>

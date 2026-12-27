@@ -32,6 +32,7 @@ export const NO_RETRY = [
   'test/e2e/providers.test.ts',
   'test/e2e/history-exec.test.ts',
   'test/e2e/storage.test.ts',
+  'test/e2e/note-images.test.ts',
 ]
 
 // The e2e files the packed run leaves out, each with why it can't differ there. npm run test:e2e runs every file and so

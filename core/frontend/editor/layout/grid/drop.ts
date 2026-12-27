@@ -1,9 +1,9 @@
 // Drops: the zone a point is in, and what a view dropped on a window's zone or on the queue (the shelf) does to the arrangement
 import type { Arrangement, Axis, Box, Dropped, Edge, Fitted, Key, Node, Options, Size, Zone } from './types.ts'
 import { unheld } from './kept-sizes.ts'
-import { BAND_MAX, BAND_SHARE, BORDER, EDITOR, NOTE_ARRIVE, VIEW_MIN_HEIGHT, VIEW_MIN_WIDTH } from './types.ts'
+import { BAND_MAX, BAND_SHARE, BORDER, EDITOR, MAX_SPLIT_DEPTH, MAX_WINDOWS, NOTE_ARRIVE, VIEW_MIN_HEIGHT, VIEW_MIN_WIDTH } from './types.ts'
 import { lay, roomOf } from './fit.ts'
-import { beside, has, join, refolded, removeWindow, reorder, shape, shelve, shelveWindow, stamped, tabsOf, tidy, windowOf, without, withHand } from './tree.ts'
+import { beside, depthOf, has, join, refolded, removeWindow, reorder, shape, shelve, shelveWindow, stamped, tabsOf, tidy, windowOf, windowsOf, without, withHand } from './tree.ts'
 
 // dockview's bands: the smaller of a share of the box and a px cap, per side, tested left, right, top, bottom. A box that
 // can't hold two bands and a minimum on an axis has no side zones on that axis. own: the box is the carried tab's own window of
@@ -40,8 +40,10 @@ export function without2(shelf: Arrangement['shelf'], key: Key) {
 }
 
 // The arrangement laid again: refused when the views the person named (the moved ones, and the window they went to) wouldn't be
-// shown or the minimums overflow, else taken with the views that went to the queue for room and weren't named
+// shown or the minimums overflow, or when no storage would read it back, else taken with the views that went to the queue for room and weren't named
 export function settle(next: Arrangement, named: Key[], moved: Key, before: Fitted, sizeOf: (key: Key) => Size, options: Options): Dropped {
+  if (depthOf(next.root) > MAX_SPLIT_DEPTH) return { ok: false, why: 'too-deep' }
+  if (windowsOf(next.root).length > MAX_WINDOWS) return { ok: false, why: 'too-many' }
   const laid = lay(next, sizeOf, roomOf(before), options)
   if (laid.overflow || named.some(k => laid.fitted.queued.includes(k))) return { ok: false, why: 'too-small' }
   if (options.keepNote) {

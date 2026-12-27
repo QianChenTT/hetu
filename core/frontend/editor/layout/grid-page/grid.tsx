@@ -4,14 +4,17 @@ import type { UiNode } from '../../../../api/ui.ts'
 import { tabTarget } from '../../keys.ts'
 import { type Box, EDITOR, type Key } from '../grid/index.ts'
 import type { Placeholder } from '../window-source.ts'
+import { Carrying, handle } from './carrying.tsx'
 import { dividerId } from './divide.ts'
 import { DividerBar } from './dividers.tsx'
 import { act, type Drawing, keepFocus, reaching, reachOf, sheetOf, type Shown } from './drawing.ts'
+import { ArrangeMap } from './map.tsx'
+import { More } from './more.tsx'
 import { contentFade } from './motion.ts'
-import { Lights, Said } from './said.tsx'
+import { ArrangeButton, Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import { Strip } from './strips.tsx'
-import { alikeAmong, fullName, ownerSaid, titleOf } from './words.ts'
+import { fullName, needsOwner, ownerSaid, titleOf } from './words.ts'
 
 // The grid drawn in React, in the base layer: each window at the box the fit gave, its head and the empty body its view or the
 // note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors
@@ -44,14 +47,17 @@ function SoleHead(props: Shown & Named) {
   const name = <bdi className="grid-name" title={title}>{title}</bdi>
   const isDown = down(state.views, view)
   const head = state.heads.get(view)
-  if (head?.rows !== 2) return <div className="grid-head" data-down={isDown}>{name}<Owner {...props} />{head?.tight !== true && <Away {...props} />}</div>
+  if (head?.rows !== 2) return <div className="grid-head" data-down={isDown} onPointerDown={handle(props, view)}>{name}<Owner {...props} />{head?.tight !== true && <Away {...props} />}</div>
   return (
-    <div className="grid-head grid-rows" data-down={isDown}>
+    <div className="grid-head grid-rows" data-down={isDown} onPointerDown={handle(props, view)}>
       <div className="grid-line">{name}</div>
       <div className="grid-ownerline"><Owner {...props} /><Away {...props} /></div>
     </div>
   )
 }
+
+// Whether the pointer holds one of these views, whose name is dimmed where it stands
+const dragged = ({ dragging, carried }: GridSnapshot, views: readonly Key[]) => dragging === 'window' && carried !== null && views.includes(carried.view)
 
 const tabOf = (view: Key) => document.querySelector<HTMLElement>(`[data-grid-tab="${CSS.escape(view)}"]`)
 
@@ -59,7 +65,7 @@ const tabOf = (view: Key) => document.querySelector<HTMLElement>(`[data-grid-tab
 function Tab({ tabs, width, reach, ...props }: Shown & Named & { tabs: readonly Key[], width: number, reach: boolean }) {
   const { state, view, title, owner, grid } = props
   const shown = state.fitted.windows.has(view)
-  const alike = alikeAmong(tabs.map(each => titleOf(state.arrangement, state.views, each)), title)
+  const owned = needsOwner(title, tabs.map(each => titleOf(state.arrangement, state.views, each)))
   const key = (event: KeyboardEvent) => {
     if (!event.nativeEvent.isTrusted || event.altKey || event.ctrlKey || event.metaKey) return
     const to = tabTarget(event.key, tabs.indexOf(view), tabs.length)
@@ -71,10 +77,10 @@ function Tab({ tabs, width, reach, ...props }: Shown & Named & { tabs: readonly 
   }
   return (
     <button
-      type="button" role="tab" className="grid-view" style={{ width }} data-grid-tab={view} data-reach={reach ? '' : undefined} data-down={down(state.views, view)}
+      type="button" role="tab" className="grid-view" style={{ width }} data-grid-tab={view} data-reach={reach ? '' : undefined} data-down={down(state.views, view)} data-carried={dragged(state, [view]) ? '' : undefined}
       aria-selected={shown} tabIndex={shown ? 0 : -1} aria-label={fullName(owner, title)} aria-posinset={tabs.indexOf(view) + 1} aria-setsize={tabs.length} title={fullName(owner, title)}
       onMouseDown={keepFocus} onClick={({ nativeEvent }) => { if (nativeEvent.isTrusted) act(props, () => grid.pick(view)) }} onKeyDown={key}
-    ><bdi className="grid-name">{title}</bdi>{alike && <span className="grid-owner">{owner}</span>}</button>
+    ><bdi className="grid-name">{title}</bdi>{owned && <span className="grid-owner">{owner}</span>}</button>
   )
 }
 
@@ -85,14 +91,14 @@ function TabsHead({ tabs, reach, ...props }: Shown & Named & { tabs: readonly Ke
   const head = state.heads.get(view)
   const own = <><Owner {...props} /><Away {...props} /></>
   return (
-    <div className="grid-head grid-rows">
+    <div className="grid-head grid-rows" onPointerDown={handle(props, view)}>
       <div className="grid-line">
         <div role="tablist" className="grid-views" aria-label={`Views beside ${fullName(owner, props.title)}`}>
           {head?.tabs.map(({ key, width }, i) => (
             <Tab key={key} {...props} view={key} title={titleOf(state.arrangement, state.views, key)} owner={state.views.get(key)?.owner ?? ''} tabs={tabs} width={width} reach={reach && i === 0} />
           ))}
         </div>
-        {head?.more != null && <span className="grid-more" style={{ width: head.more.width }}>{`+${head.more.keys.length}`}</span>}
+        {head?.more != null && <More {...props} tabs={tabs} more={head.more} />}
         {head?.rows !== 2 && own}
       </div>
       {head?.rows === 2 && <div className="grid-ownerline">{own}</div>}
@@ -112,7 +118,7 @@ function ViewWindow({ info, box, ...shown }: Shown & { info: ViewInfo, box: Box 
   return (
     <section
       className="grid-window" style={reaching(box, state.room)} data-grid-window={view} data-current={state.current !== null && tabs.includes(state.current) ? '' : undefined}
-      data-grid-fade={fade} tabIndex={-1} aria-label={fullName(owner, title)}
+      data-grid-fade={fade} data-carried={state.carried?.whole === true && dragged(state, tabs) ? '' : undefined} tabIndex={-1} aria-label={fullName(owner, title)}
     >
       {drawer !== undefined && <div className="grid-mouth" style={{ left: reach.left, top: reach.top, width: box.width, height: box.height }} />}
       <div className="grid-sheet" style={drawer === undefined ? undefined : sheetOf(drawer, reach, fade!)}>
@@ -123,11 +129,13 @@ function ViewWindow({ info, box, ...shown }: Shown & { info: ViewInfo, box: Box 
   )
 }
 
-// The note's window, whose head is the strip the notes' tabs are laid over, a box for each
-function NoteWindow({ state, box }: { state: GridSnapshot, box: Box }) {
+// The note's window, whose head is the strip the notes' tabs are laid over, a box for each. It is dragged by what they leave of
+// it, which gives it focus and no press does
+function NoteWindow({ box, ...shown }: Shown & { box: Box }) {
+  const { state } = shown
   return (
-    <section className="grid-window grid-editor" style={reaching(box, state.room)} data-grid-window={EDITOR} aria-label="Editor">
-      <div className="grid-head"><div className="grid-tabs">{state.notes.map((id, i) => <div key={id} className="grid-tab" data-grid-node="title" data-of={id} data-reach={i === 0 && box.x > 0 ? '' : undefined} />)}</div></div>
+    <section className="grid-window grid-editor" style={reaching(box, state.room)} data-grid-window={EDITOR} tabIndex={-1} aria-label="Editor">
+      <div className="grid-head" onMouseDown={keepFocus} onPointerDown={handle(shown, EDITOR)}><div className="grid-tabs">{state.notes.map((id, i) => <div key={id} className="grid-tab" data-grid-node="title" data-of={id} data-reach={i === 0 && box.x > 0 ? '' : undefined} />)}</div></div>
       <div className="grid-body" data-grid-node="editor" />
     </section>
   )
@@ -142,7 +150,7 @@ function inScreenOrder(shown: Shown): ReactNode[] {
   const parts: { box: Box, drawn: ReactNode }[] = [
     ...[...windows].map(([view, box]) => {
       const info = state.views.get(view)
-      if (view === EDITOR) return { box, drawn: <NoteWindow key={EDITOR} state={state} box={box} /> }
+      if (view === EDITOR) return { box, drawn: <NoteWindow key={EDITOR} {...shown} box={box} /> }
       return { box, drawn: info !== undefined && <ViewWindow key={keyOf(view)} {...shown} info={info} box={box} /> }
     }),
     ...[...strips].map(([view, box]) => ({ box, drawn: <Strip key={`strip ${keyOf(view)}`} {...shown} view={view} box={box} /> })),
@@ -161,8 +169,9 @@ export function GridBody(shown: Shown) {
   )
 }
 
-// Where the grid draws outside its own element: the line in the bar and the lights over what is laid over the windows
-export type Outside = { said: HTMLElement, lights: HTMLElement }
+// Where the grid draws outside its own element: the line in the bar, the lights over what is laid over the windows
+// and Arrange's button. mapped is told whether the map stands, after each draw
+export type Outside = { said: HTMLElement, lights: HTMLElement, button: HTMLElement, mapped(open: boolean): void }
 
 export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) {
   const { grid, schedule } = drawn
@@ -173,12 +182,15 @@ export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) 
   })
   // One cursor for the whole of a drag, by a mark on the page's root that takes the pointer from every frame too, so none it
   // crosses takes it
-  const { dragging, textLeft } = state
+  const { dragging, textLeft, arranging } = state
   useLayoutEffect(() => {
     if (dragging === null) return
     document.documentElement.dataset.gridDrag = dragging
     return () => { delete document.documentElement.dataset.gridDrag }
   }, [dragging])
+  useLayoutEffect(() => outside.mapped(arranging))
+  // The page is given back where the drawing itself goes, as when it threw
+  useLayoutEffect(() => () => outside.mapped(false), [outside])
   useLayoutEffect(() => {
     readNote(grid)
     const { style } = outside.lights.parentElement!
@@ -189,7 +201,8 @@ export function GridView({ outside, ...drawn }: Drawing & { outside: Outside }) 
     <>
       <GridBody {...drawn} state={state} />
       {createPortal(<Said {...drawn} state={state} />, outside.said)}
-      {createPortal(<Lights state={state} />, outside.lights)}
+      {createPortal(<ArrangeButton {...drawn} state={state} />, outside.button)}
+      {createPortal(<>{arranging && <ArrangeMap {...drawn} state={state} />}<Lights state={state} /><Carrying state={state} /></>, outside.lights)}
     </>
   )
 }
