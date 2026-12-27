@@ -75,7 +75,8 @@ describe.skipIf(!hasPlugins)(benchSuite('a look run\'s own bench server'), () =>
     // On the port after this file's own server, the next one a start looks at
     const next = Number(new URL(base).port) + 1
     const other = http.createServer((_, answer) => answer.end('another server'))
-    await new Promise<void>((resolve, reject) => other.once('error', reject).listen(next, '127.0.0.1', resolve))
+    // Another look run beside this one may answer there already, which is the same to a start
+    await new Promise<void>((resolve, reject) => other.once('error', (err: NodeJS.ErrnoException) => err.code === 'EADDRINUSE' ? resolve() : reject(err)).listen(next, '127.0.0.1', resolve))
     try {
       const { port, server } = await startBench()
       server.kill()
