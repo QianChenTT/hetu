@@ -355,6 +355,88 @@ describe('saving', () => {
     return { ...window, instance, type, up: () => store.snapshot().notices.get(instance) }
   }
 
+  // An outside change told over unsaved text, with or without a composition held, then no more room for drafts
+  describe.each([[false], [true]])('an outside change told, clean %s', clean => {
+    async function toldOutside() {
+      const window = started()
+      const { notes, views, core, store, saveOutside } = window
+      const instance = await notes.open('a.md')
+      const type = async (text: string) => {
+        views.type(instance, text)
+        notes.changed(instance)
+        await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      }
+      const set = core.answers['storage.set']!
+      const full = () => { core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } }) }
+      const room = () => { core.answers['storage.set'] = set }
+      if (clean) views.composing.add(instance)
+      else await type('mine')
+      saveOutside('a.md', 'theirs')
+      core.event('luoshu.outside', 'a.md')
+      await flush()
+      const up = () => store.snapshot().notices.get(instance)
+      if (clean) await vi.advanceTimersByTimeAsync(HELD_MS)
+      const said = { kind: 'outside', instance, path: 'a.md', ...clean ? { clean: true } : {} }
+      expect(up()).toEqual(said)
+      return { ...window, instance, type, full, room, up, said }
+    }
+
+    it('keeps Reload and Keep mine once a draft is refused and says the text isn\'t kept until one is', async () => {
+      const { type, full, room, up, said, files } = await toldOutside()
+      await type('mine too')
+      full()
+      await type('mine three')
+      expect(up()).toEqual({ ...said, unkept: true })
+      expect(noteBar(up()!).actions).toEqual(['reload', 'keep-mine'])
+      expect(noteBar(up()!).text).toMatch(/\. Your text couldn't be kept as a draft$/)
+      await type('mine four')
+      expect(up()).toEqual({ ...said, unkept: true })
+      room()
+      await type('mine five')
+      expect(up()).toEqual(said)
+      expect(files.get('a.md')?.text).toBe('theirs')
+    })
+
+    it('takes the human\'s text over the outside one with Keep mine after a refused draft', async () => {
+      const { type, full, notes, instance, store, files } = await toldOutside()
+      full()
+      await type('mine three')
+      notes.keepMine(instance)
+      store.dropNotice(instance)
+      expect(await notes.save(instance)).toBe('saved')
+      expect(files.get('a.md')?.text).toBe('mine three')
+    })
+
+    it('tells a refused draft on its own once the notice was answered', async () => {
+      const { type, full, notes, instance, store, up } = await toldOutside()
+      notes.keepMine(instance)
+      store.dropNotice(instance)
+      full()
+      await type('mine three')
+      expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
+    })
+
+    it('keeps the text in the tab when Reload is pressed and no draft of it can be kept', async () => {
+      const { type, full, notes, instance, store, views, up } = await toldOutside()
+      full()
+      await type('mine three')
+      store.dropNotice(instance)
+      await notes.reload(instance)
+      expect(views.texts.get(instance)).toBe('mine three')
+      expect(up()).toMatchObject({ kind: 'refused' })
+    })
+  })
+
+  it('says the text isn\'t kept as it tells an outside change after the refused draft', async () => {
+    const { core, saveOutside, instance, type, up } = await refusedThenFull()
+    type('mine and more')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    saveOutside('a.md', 'theirs last')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md', unkept: true })
+  })
+
   it('tells a draft refused while a later save was on its way once that save landed', async () => {
     const { notes, core, files, space, instance, type, up } = await refusedThenFull()
     // Back at the tab's version, so the next save lands
@@ -397,10 +479,10 @@ describe('saving', () => {
     saveOutside('a.md', 'theirs last')
     core.event('luoshu.outside', 'a.md')
     await flush()
-    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md', unkept: true })
     gate.resolve()
     expect(await saved).toBe('saved')
-    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md', unkept: true })
     expect(files.get('a.md')?.text).toBe('theirs last')
   })
 
@@ -426,16 +508,16 @@ describe('saving', () => {
     expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
   })
 
-  it.each([
-    ['dismissed', (window: ReturnType<typeof started>, instance: string) => {
+  it.each<[string, (window: ReturnType<typeof started>, instance: string) => void, object]>([
+    ['on its own once the notice of a refused save was dismissed', (window, instance) => {
       window.store.dropNotice(instance)
       window.notes.offerAgain(instance)
-    }],
-    ['followed by an outside change', (window: ReturnType<typeof started>) => {
+    }, { kind: 'refused', code: 'failed', reason: 'quota' }],
+    ['in the outside change\'s notice once that followed a refused save\'s', window => {
       window.saveOutside('a.md', 'theirs again')
       window.core.event('luoshu.outside', 'a.md')
-    }],
-  ])('tells a refused draft on its own once the notice of a refused save was %s', async (_, end) => {
+    }, { kind: 'outside', unkept: true }],
+  ])('tells a refused draft %s', async (_, end, said) => {
     const window = started()
     const { notes, views, core, store, saveOutside } = window
     const instance = await notes.open('a.md')
@@ -449,7 +531,7 @@ describe('saving', () => {
     views.type(instance, 'mine too')
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
-    expect(store.snapshot().notices.get(instance)).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
+    expect(store.snapshot().notices.get(instance)).toEqual({ instance, path: 'a.md', ...said })
   })
 
   it('deletes the draft once a save lands', async () => {
@@ -3991,8 +4073,8 @@ describe('a draft offer that comes while a change from outside is not answered',
     })
     type('mine')
     await outside()
-    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
-    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    core.answers['luoshu.write'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    expect(await notes.save(instance)).toBe('refused')
     expect(up()).toMatchObject({ kind: 'refused' })
     store.dropNotice(instance)
     notes.offerAgain(instance)
@@ -4192,6 +4274,389 @@ describe('a save refused after a Reload took the file\'s text', () => {
     expect(notes.opened.get(instance)).toMatchObject({ dirty: true })
     expect(files.get('a.md')?.text).toBe('theirs')
     expect(space.get(keyOf('a.md'))).toMatchObject({ text: 'one two' })
+  })
+})
+
+// EP-19.64: a read made before hetu's own save reached the file holds older text, however the two are answered
+describe('a Reload that crosses a save of hetu\'s own', () => {
+  // 'one' typed. disk lets the oldest write waiting reach the file and answer it, and reads answer in their own time
+  async function crossing() {
+    const window = started()
+    const { notes, views, core } = window
+    const instance = await notes.open('a.md')
+    const type = (text: string) => {
+      views.type(instance, text)
+      notes.changed(instance)
+    }
+    type('one')
+    const [write, read] = [core.answers['luoshu.write']!, core.answers['luoshu.read']!]
+    const queue = { writes: [] as (() => void)[], answers: [] as (() => void)[], reads: [] as (() => void)[] }
+    const waits = (list: (() => void)[]) => new Promise<void>(resolve => list.push(resolve))
+    core.answers['luoshu.write'] = async (args, sent) => {
+      await waits(queue.writes)
+      const answer = await write(args, sent)
+      await waits(queue.answers)
+      return answer
+    }
+    core.answers['luoshu.read'] = async (args, sent) => {
+      const answer = await read(args, sent)
+      await waits(queue.reads)
+      return answer
+    }
+    const next = async (kind: keyof typeof queue) => {
+      queue[kind].shift()!()
+      await flush()
+    }
+    // Everything still held let go, in turn, with what that brings
+    const rest = async () => {
+      for (let n = 0; n < 20; n++) {
+        for (const kind of ['writes', 'answers', 'reads'] as const) while (queue[kind].length > 0) await next(kind)
+        await flush()
+      }
+    }
+    return { ...window, instance, type, queue, next, rest }
+  }
+
+  // What the tab shows is what the file holds, saved over its version, and nothing typed is lost
+  const agrees = ({ notes, views, files, instance }: Awaited<ReturnType<typeof crossing>>, text: string) => {
+    expect(files.get('a.md')?.text).toBe(text)
+    expect(views.texts.get(instance)).toBe(text)
+    expect(notes.opened.get(instance)).toMatchObject({ dirty: false, version: `v-${text}` })
+  }
+
+  it('waits for a save on its way when its read is answered first, so the save after it writes no older text', async () => {
+    const made = await crossing()
+    const { notes, instance, next, rest } = made
+    const saves = [notes.save(instance), notes.save(instance)]
+    await flush()
+    const reloaded = notes.reload(instance)
+    await flush()
+    await next('reads')
+    expect(made.views.texts.get(instance)).toBe('one')
+    // It asks for nothing more until the save is answered
+    expect(made.queue.reads).toHaveLength(0)
+    await rest()
+    await reloaded
+    expect(await Promise.all(saves)).toEqual(['saved', 'saved'])
+    agrees(made, 'one')
+  })
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 8, 12])('takes no older text when the save is answered %s steps before its read', async steps => {
+    const made = await crossing()
+    const { notes, instance, queue, next, rest } = made
+    const saved = notes.save(instance)
+    await flush()
+    const reloaded = notes.reload(instance)
+    await flush()
+    await next('writes')
+    queue.answers.shift()!()
+    for (let n = 0; n < steps; n++) await Promise.resolve()
+    queue.reads.shift()!()
+    await flush()
+    await rest()
+    await reloaded
+    expect(await saved).toBe('saved')
+    agrees(made, 'one')
+  })
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 8, 12])('takes no older text when its read is answered %s steps before the save', async steps => {
+    const made = await crossing()
+    const { notes, instance, queue, next, rest } = made
+    const saves = [notes.save(instance), notes.save(instance)]
+    await flush()
+    const reloaded = notes.reload(instance)
+    await flush()
+    await next('writes')
+    queue.reads.shift()!()
+    for (let n = 0; n < steps; n++) await Promise.resolve()
+    queue.answers.shift()!()
+    await flush()
+    await rest()
+    await reloaded
+    await Promise.all(saves)
+    agrees(made, 'one')
+  })
+
+  it('takes the text of an outside change at once, though a save over an older version is on its way', async () => {
+    const made = await crossing()
+    const { notes, views, instance, saveOutside, next, rest } = made
+    const saved = notes.save(instance)
+    await flush()
+    saveOutside('a.md', 'theirs')
+    const reloaded = notes.reload(instance)
+    await flush()
+    await next('reads')
+    await reloaded
+    expect(views.texts.get(instance)).toBe('theirs')
+    await rest()
+    expect(await saved).toBe('stale')
+    agrees(made, 'theirs')
+  })
+
+  it('leaves what is typed right after it out of the draft it kept, a draft write waiting as it took the text', async () => {
+    const made = await crossing()
+    const { notes, core, views, space, instance, type, saveOutside, next, rest } = made
+    saveOutside('a.md', 'theirs')
+    const reloaded = notes.reload(instance)
+    await flush()
+    // One draft write under way and one more waiting behind it as the Reload takes the text
+    const set = core.answers['storage.set']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.set'] = async (args, sent) => {
+      await gate.promise
+      return set(args, sent)
+    }
+    const kept = [notes.keepAll(), notes.keepAll()]
+    await flush()
+    await next('reads')
+    expect(views.texts.get(instance)).toBe('theirs')
+    type('theirs and more')
+    gate.resolve()
+    await flush()
+    await rest()
+    await Promise.all([reloaded, ...kept])
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    expect(JSON.stringify([...space.values()])).toContain('"text":"one"')
+    expect(JSON.stringify([...space.values()])).toContain('"text":"theirs and more"')
+  })
+
+  it('reads the note where it moved to, never another file now at the path it left', async () => {
+    const made = await crossing()
+    const { notes, core, files, views, instance, rest } = made
+    // Moved and its place taken before the read, which the window hears of only after
+    files.set('b.md', files.get('a.md')!)
+    files.set('a.md', { text: 'another note', version: 'v-another note' })
+    const reloaded = notes.reload(instance)
+    await flush()
+    const read = made.queue.reads.shift()!
+    core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+    await flush()
+    read()
+    await flush()
+    await rest()
+    await reloaded
+    expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', dirty: false, version: 'v-note a' })
+    expect(views.texts.get(instance)).toBe('note a')
+  })
+
+  it('leaves the notice that the note is gone up when its own read finds none either', async () => {
+    const made = await crossing()
+    const { notes, core, files, store, instance, rest } = made
+    files.delete('a.md')
+    const reloaded = notes.reload(instance)
+    await flush()
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    made.queue.reads.pop()!()
+    await flush()
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
+    await rest()
+    await reloaded
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
+  })
+
+  it('takes nothing from a file made at the path of a note that was removed while it read', async () => {
+    const made = await crossing()
+    const { notes, core, files, views, instance, rest } = made
+    const reloaded = notes.reload(instance)
+    await flush()
+    files.delete('a.md')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    // The newest read says the note is gone, then the Reload's older one answers
+    made.queue.reads.pop()!()
+    await flush()
+    expect(notes.opened.get(instance)).toMatchObject({ gone: true })
+    await rest()
+    await reloaded
+    expect(views.texts.get(instance)).toBe('one')
+    expect(notes.opened.get(instance)).toMatchObject({ gone: true, dirty: true })
+  })
+})
+
+// EP-19.81: the tab's draft work reads its keys for the path they are for, however many moves came while it waited
+describe('a note moved while its draft work waits', () => {
+  // 'first' kept as a draft by a Reload and 'second' typed since, its draft write waiting as the note moves
+  async function movedWaiting(where: 'the reload' | 'the write' | 'another note', moves: string[]) {
+    const window = started({ 'a.md': 'note a', 'c.md': 'c' })
+    const { notes, views, core, files, space, clock } = window
+    const [instance, other] = [await notes.open('a.md'), await notes.open('c.md')]
+    const type = (text: string, id = instance) => {
+      views.type(id, text)
+      clock.at++
+      notes.changed(id)
+    }
+    const gate = Promise.withResolvers<void>()
+    const hold = (action: string) => {
+      const answer = core.answers[action]!
+      core.answers[action] = async (args, sent) => {
+        await gate.promise
+        return answer(args, sent)
+      }
+    }
+    type('first')
+    await notes.keepAll()
+    if (where === 'the reload') hold('storage.get')
+    const reloaded = notes.reload(instance)
+    if (where !== 'the reload') await reloaded
+    await flush()
+    if (where === 'another note') {
+      hold('storage.set')
+      type('other', other)
+      void notes.keepAll()
+      await flush()
+    }
+    if (where === 'the write') hold('storage.get')
+    type('second')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    for (let n = 0, from = 'a.md'; n < moves.length; from = moves[n++]!) {
+      const to = moves[n]!
+      files.set(to, files.get(from)!)
+      files.delete(from)
+      core.event('luoshu.changed', from)
+      core.event('luoshu.changed', to, { from })
+    }
+    await flush()
+    gate.resolve()
+    await reloaded
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    // The keys of a path are worked out off this thread, so the turns are real ones
+    for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+    return { ...window, instance, path: moves.at(-1)!, drafts: () => [...space.values()].flat().flatMap(each => ((each as { text?: string }).text === undefined ? [] : [each as { path: string, text: string }])) }
+  }
+
+  it('offers the draft left after a Restore during which the note moved, whichever call it came at', async () => {
+    for (let after = 1; after < 16; after++) {
+      const window = started()
+      const { notes, views, core, files, space, clock } = window
+      const instance = await notes.open('a.md')
+      // Two drafts kept by two Reloads, the newer on offer
+      for (const text of ['older', 'newer']) {
+        views.type(instance, text)
+        clock.at++
+        notes.changed(instance)
+        await notes.reload(instance)
+      }
+      expect(notes.opened.get(instance)?.draft?.text).toBe('newer')
+      let calls = 0
+      for (const action of ['storage.get', 'storage.set', 'storage.delete']) {
+        const answer = core.answers[action]!
+        core.answers[action] = async (args, sent) => {
+          if (++calls === after) {
+            files.set('b.md', files.get('a.md')!)
+            files.delete('a.md')
+            core.event('luoshu.changed', 'b.md', { from: 'a.md' })
+          }
+          return answer(args, sent)
+        }
+      }
+      notes.restore(instance)
+      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      if (calls < after) break
+      expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', draft: { text: 'older' } })
+      const kept = JSON.stringify([...space.values()])
+      expect(kept).toContain('"text":"older"')
+      expect(kept).toContain('"text":"newer"')
+    }
+  })
+
+  it('keeps it when the note moves again while the drafts of the first move are on their way', async () => {
+    for (let after = 1; after < 12; after++) {
+      const window = started()
+      const { notes, views, core, files, space } = window
+      const instance = await notes.open('a.md')
+      const type = (text: string) => {
+        views.type(instance, text)
+        notes.changed(instance)
+      }
+      type('first')
+      await notes.reload(instance)
+      const move = (from: string, to: string) => {
+        files.set(to, files.get(from)!)
+        files.delete(from)
+        core.event('luoshu.changed', to, { from })
+      }
+      // The second move at one storage call after another of the first one's work
+      let calls = 0
+      for (const action of ['storage.get', 'storage.set', 'storage.delete']) {
+        const answer = core.answers[action]!
+        core.answers[action] = async (args, sent) => {
+          if (++calls === after) move('b.md', 'd.md')
+          return answer(args, sent)
+        }
+      }
+      type('second')
+      move('a.md', 'b.md')
+      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve))
+      expect(notes.opened.get(instance)?.path).toBe('d.md')
+      const kept = JSON.stringify([...space.values()])
+      expect(kept).toContain('"text":"first"')
+      expect(kept).toContain('"text":"second"')
+      expect(space.get(keyOf('d.md'))).toMatchObject({ path: 'd.md', text: 'second' })
+    }
+  })
+
+  it.each([
+    ['the reload', ['b.md']], ['the write', ['b.md']], ['another note', ['b.md']],
+    ['the reload', ['b.md', 'd.md']], ['the write', ['b.md', 'd.md']], ['another note', ['b.md', 'd.md']],
+  ] as const)('keeps the draft a Reload kept and the text typed since, %s holding it up, moved to %j', async (where, moves) => {
+    const { notes, store, instance, path, space, drafts, files } = await movedWaiting(where, [...moves])
+    expect(drafts().filter(draft => draft.text === 'first')).toEqual([expect.objectContaining({ path })])
+    expect(space.get(keyOf(path))).toMatchObject({ path, text: 'second' })
+    // Nothing left under a path it was at
+    for (const left of ['a.md', ...moves.slice(0, -1)]) for (const key of [keyOf(left), offerKeyOf(left)]) expect(space.get(key)).toBeUndefined()
+    expect(space.get(LIST)).not.toContain('a.md')
+    expect(space.get(LIST)).toContain(path)
+    expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'draft' })
+    notes.restore(instance)
+    await flush()
+    expect(notes.opened.get(instance)?.stored?.text).toBe('first')
+    expect(drafts().map(draft => draft.text)).toContain('second')
+    expect(files.get(path)?.text).toBe('note a')
+  })
+})
+
+describe('an offer answered while a Reload looks for the next one', () => {
+  // 'older' on offer and 'newer' kept by a Reload whose look for the draft to offer isn't over at the press
+  it.each(['restore', 'discard'] as const)('keeps the draft the Reload kept, with %s', async press => {
+    const { notes, views, core, space, instance, type, up } = await (async () => {
+      const window = started()
+      const { notes, views, store, clock } = window
+      const instance = await notes.open('a.md')
+      const type = (text: string) => {
+        views.type(instance, text)
+        clock.at++
+        notes.changed(instance)
+      }
+      return { ...window, instance, type, up: () => store.snapshot().notices.get(instance) }
+    })()
+    type('older')
+    await notes.reload(instance)
+    expect(up()).toMatchObject({ kind: 'draft' })
+    type('newer')
+    await notes.keepAll()
+    const get = core.answers['storage.get']!
+    const gate = Promise.withResolvers<void>()
+    core.answers['storage.get'] = async (args, sent) => {
+      await gate.promise
+      return get(args, sent)
+    }
+    const reloaded = notes.reload(instance)
+    await flush()
+    expect(views.texts.get(instance)).toBe('note a')
+    void notes[press](instance)
+    gate.resolve()
+    await reloaded
+    await flush()
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    const kept = [...space.values()].flat().map(each => (each as { text?: string }).text).filter(text => text !== undefined)
+    expect(kept.sort()).toEqual(press === 'restore' ? ['newer', 'older'] : ['newer'])
+    expect(views.texts.get(instance)).toBe(press === 'restore' ? 'older' : 'note a')
+    expect(notes.opened.get(instance)?.draft?.text).toBe('newer')
+    expect(up()).toMatchObject({ kind: 'draft' })
   })
 })
 
