@@ -162,8 +162,9 @@ function receive(c: Context, way: Way, message: unknown, answer: Send): void {
   const verdict = admit(c, way)
   // Closing a window's way would lock the human out, so a window only ever drops
   if (verdict === 'flood' && way.via !== 'window') return flood(c, way)
-  // One over the rate gets no reply
-  if (verdict !== 'pass') return
+  // One over the rate is never run and gets no reply but a window's call, whose page waits for one with no limit of its
+  // own. Past the flood cap a window gets none either, so a page gone wild has main send nothing
+  if (verdict !== 'pass') return verdict === 'drop' && way.via === 'window' ? overRate(message, answer) : undefined
   // A message that throws while it is read is dropped like one that can't be read
   try {
     const kind = kindOf(message)
@@ -178,6 +179,16 @@ function receive(c: Context, way: Way, message: unknown, answer: Send): void {
   } catch {
     // The message already counted against the rate, so one that throws while it is read is dropped like one that can't
     // be read
+  }
+}
+
+// Throttled, for a call whose id can be read
+function overRate(message: unknown, answer: Send): void {
+  try {
+    const id = kindOf(message) === 'call' ? (message as { id?: unknown }).id : null
+    if (Number.isSafeInteger(id)) answer({ v: 1, kind: 'reply', id, ok: false, refusal: { code: 'throttled' } })
+  } catch {
+    // One that throws while it is read is dropped like one that can't be read
   }
 }
 
