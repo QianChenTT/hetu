@@ -14,6 +14,9 @@ const words = (card: number) => Math.max(0, card * 4 - 3)
 // Why nothing of its view shows, '' when it does
 const blankSaid = ({ down, opened }: QueueItem, owner: string) => (down ? `${owner} isn’t running` : opened ? '' : 'not opened yet')
 
+// The card focus is on, whose landing shows again once the pointer leaves another
+const focused = () => document.activeElement?.closest<HTMLElement>('[data-grid-queued]')?.dataset.gridQueued ?? null
+
 function Card({ item, ...shown }: Shown & { item: QueueItem }) {
   const { grid, state } = shown
   const { open } = state.queue
@@ -21,13 +24,13 @@ function Card({ item, ...shown }: Shown & { item: QueueItem }) {
   const blank = blankSaid(item, state.views.get(item.shown)?.owner ?? '')
   const more = keys.length - 1
   const name = `${owner === '' ? title : fullName(owner, title)}${more > 0 ? ` and ${more} more` : ''}`
-  const point = (on: boolean) => () => { if (open) grid.pointAt(on ? id : null) }
+  const point = (to: () => string | null) => () => { if (open) grid.pointAt(to()) }
   return (
     <button
       type="button" className="grid-card" data-grid-queued={id} data-cover={open || show > 0 ? '' : undefined} data-blank={show === 0 || blank !== '' ? '' : undefined}
       style={{ ...at(box), visibility: hidden ? 'hidden' : undefined }} tabIndex={open ? 0 : -1} aria-hidden={open ? undefined : true}
       aria-label={`Bring back ${[name, blank].filter(each => each !== '').join(', ')}`} title={open ? item.reason : undefined} onMouseDown={keepFocus}
-      onPointerEnter={point(true)} onPointerLeave={point(false)} onFocus={point(true)} onBlur={point(false)}
+      onPointerEnter={point(() => id)} onPointerLeave={point(focused)} onFocus={point(() => id)} onBlur={point(() => null)}
       onClick={({ nativeEvent }) => { if (open && nativeEvent.isTrusted) act(shown, () => grid.bringBack(id)) }}
     >
       {card > 0 && (
