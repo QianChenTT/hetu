@@ -271,6 +271,13 @@ export const states: Record<string, State> = {
     'Grid: six views in one window, some of them behind +n', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'note-history'], ['Home.md'],
     row(tabbed(FILES, SEARCH, LINKS, FOOTNOTES, IMAGES, HISTORY), EDITOR),
   ),
+  'grid-tabs-named': {
+    ...inGrid(
+      'Grid: as tabs-many, Search naming its view Links', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'note-history'], ['Home.md'],
+      row(tabbed(FILES, SEARCH, LINKS, FOOTNOTES, IMAGES, HISTORY), EDITOR),
+    ),
+    declares: { ...SHAPES, [SEARCH]: { ...SHAPES[SEARCH], title: 'Links' } },
+  },
   'grid-tabs-frames': {
     ...inGrid(
       'Grid: five views in one window, some of them behind +n, beside Links drawn by a frame of another site', ['file-explorer', 'search', 'links', 'footnotes', 'images', 'note-history'], ['Home.md'],

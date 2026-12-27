@@ -345,6 +345,14 @@ describe.skipIf(!hasPlugins)(benchSuite('the grid on the bench, views behind +n'
     expect([await list(), await focus(), (await windows()).includes(HISTORY)]).toEqual([0, `tab ${HISTORY}`, true])
   })
 
+  it('says the owner of a title that is its owner’s id where another in the list reads the same', async () => {
+    await open('grid-tabs-named', '', { width: 900, height: 700 })
+    await more().click()
+    await settled()
+    const drawn = await page().locator('.grid-list > button').evaluateAll(all => all.map(each => [each.querySelector('.grid-name')!.textContent, each.querySelector('.grid-owner')?.textContent ?? '']))
+    expect(drawn.filter(([name]) => name === 'Links')).toEqual([['Links', 'search'], ['Links', 'links']])
+  })
+
   it('goes by Escape, by Tab and by a press elsewhere, focus on its button after a key', async () => {
     await open('grid-tabs-many', '', { width: 900, height: 700 })
     for (const key of ['Escape', 'Tab']) {
