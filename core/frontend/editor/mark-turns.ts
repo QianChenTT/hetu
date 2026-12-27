@@ -1,4 +1,4 @@
-import type { ChangeSet } from '@codemirror/state'
+import type { ChangeSet, Text } from '@codemirror/state'
 import type { Mark } from '../../api/editor.ts'
 import { mapThrough } from './versions.ts'
 
@@ -62,8 +62,8 @@ export class MarkTurns<Note> {
   }
 
   // The note's text changed under the marks waiting for it, as it does under those drawn
-  changed(note: Note, changes: ChangeSet): void {
-    for (const one of this.waiting.get(note) ?? []) one.marks = mapThrough(one.marks, changes)
+  changed(note: Note, changes: ChangeSet, was: Text): void {
+    for (const one of this.waiting.get(note) ?? []) one.marks = mapThrough(one.marks, changes, was)
   }
 
   // A plugin is about to edit the note. True leaves its marks to be drawn by the next frame, false when nothing was drawn since

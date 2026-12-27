@@ -134,7 +134,7 @@ export const pluginMarks = StateField.define<Field>({
     let moved = value.owed
     if (tr.docChanged) {
       carryFrontmatter(tr.startState.doc, tr.newDoc, tr.changes)
-      owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes)]))]))
+      owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes, tr.startState.doc)]))]))
       shown = shown.map(one => ('from' in one ? { from: tr.changes.mapPos(one.from, -1), to: tr.changes.mapPos(one.to, 1) } : one))
       moved = true
     }
@@ -374,7 +374,7 @@ export class EditorViews implements Editors {
             for (const tr of update.transactions) {
               if (!tr.docChanged) continue
               instance.versions.push(tr.changes)
-              this.turns.changed(update.view, tr.changes)
+              this.turns.changed(update.view, tr.changes, tr.startState.doc)
               const by = madeBy(tr)
               const hid = by === 'human' ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
               this.hooks.changed(instance, tr.changes, by, hid)
