@@ -152,10 +152,12 @@ export abstract class DraftSpace {
   }
 
   // The draft answered goes from the key it is kept under, aside when it was answered on its way there, and no other
-  // does. One that is the unsaved text of another open tab stays that tab's. From a turn
+  // does. One that is the unsaved text of another open tab stays that tab's. Those there are read whatever path they name,
+  // as the note can move while this waits. From a turn
   protected async answered(note: DraftTab, draft: Draft, key: string | null): Promise<void> {
     if (this.ofAnother(note, draft)) return
-    const kept = key === null ? [] : await this.keptAt(key, note.path) ?? []
+    const got = key === null ? null : await this.link.call('storage.get', { key })
+    const kept = got?.ok === true ? draftsOf(got.result) : []
     const rest = kept.filter(each => !sameDraft(each, draft))
     if (rest.length === kept.length) return
     if (rest.length > 0) await this.link.call('storage.set', { key, value: rest })
