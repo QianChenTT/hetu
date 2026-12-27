@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Caller, LockFields } from '../../api/envelope.ts'
 import type { Call, ExecView, Gate, GrantsSnapshot, Opening, Provider } from '../../api/policy-jobs.ts'
 import { moduleRequires, type CoreModulesOptions, type Handed, type StorageModule } from '../../backend/modules/header.ts'
@@ -565,6 +565,30 @@ describe('the core modules', () => {
       expect(Date.now() - began).toBeLessThan(5000)
       expect(modules.state('history')).toBe('failed')
       expect(modules.reason('history')).toBe('start-failed')
+    })
+
+    it('gives a start 10 s when its limit can\'t be read', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const { options } = fakes()
+        let begun = () => {}
+        const beginning = new Promise<void>(resolve => { begun = resolve })
+        options.exec!.start = () => {
+          begun()
+          return new Promise(() => {})
+        }
+        const modules = made(options)
+        const { handed } = handing()
+        const starting = modules.start([], { ...handed, readyMs: () => { throw new Error('no limits') } })
+        await beginning
+        vi.advanceTimersByTime(9999)
+        expect(modules.state('exec')).toBe('starting')
+        vi.advanceTimersByTime(1)
+        await starting
+        expect(modules.state('exec')).toBe('failed')
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('reads starting while the start runs and serves nothing until it is done', async () => {

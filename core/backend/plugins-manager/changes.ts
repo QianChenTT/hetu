@@ -274,6 +274,21 @@ export abstract class PluginsChanges extends PluginsInventory {
     return this.pumped()
   }
 
+  // Holds these plugins stopped until none of them runs, then moves them to their new bytes, ran naming those that ran. A
+  // restart the human asks for during the wait can start old bytes again, so what runs is read after each wait. move
+  // runs in the step that finds none running, never after an await, so no old bytes start between the two
+  protected async onceStopped(plugins: readonly Known[], move: (ran: ReadonlySet<Known>) => void): Promise<void> {
+    const ran = new Set<Known>()
+    for (;;) {
+      const live = plugins.filter(k => k.live !== null)
+      if (live.length === 0) return move(ran)
+      for (const k of live) ran.add(k)
+      for (const k of plugins) k.held = { kind: 'held', state: 'stopped', reason: 'update' }
+      this.replan()
+      await this.pumped()
+    }
+  }
+
   // A running plugin stops while what it keeps is cleared, then starts again as a new incarnation
   protected async stoppedWhile<T>(k: Known, work: () => Promise<T>): Promise<T> {
     const running = k.live !== null
@@ -562,34 +577,27 @@ export abstract class PluginsChanges extends PluginsInventory {
   }
 
   // The plugins the install wrote take over from what ran under their ids. Each one known is held stopped and keeps the
-  // entry it runs on until none of them runs, so a call made in a stop grace is judged by the plugin's own grants. A
-  // restart the human asks for during the wait can start old bytes again, so what runs is read after each wait, and the
-  // entries move in the step that finds none running. All stay held until the gate has the new grants. The cache of one
-  // whose version moved is cleared
+  // entry it runs on until none of them runs, so a call made in a stop grace is judged by the plugin's own grants. All
+  // stay held until the gate has the new grants. The cache of one whose version moved is cleared
   protected async takeOver(written: readonly Written[]): Promise<void> {
     const replaced = written.flatMap(({ id }) => this.known.get(id) ?? [])
-    const running = new Set(replaced.filter(k => k.live !== null))
-    do {
-      for (const k of replaced) k.held = { kind: 'held', state: 'stopped', reason: 'update' }
-      if (replaced.length > 0) this.replan()
-      await this.pumped()
-      for (const k of replaced) if (k.live !== null) running.add(k)
-    } while (replaced.some(k => k.live !== null))
-    for (const { id, read, entry, before } of written) {
-      const k = this.known.get(id)
-      if (k !== undefined && running.has(k)) {
-        k.entry = entry
-        k.read = read
-      } else {
-        this.know(id, 'folder', folders.plugins(this.dataDir, id), read, entry)
-        this.checked(id, 'folder', read, entry.contentHash, false)
+    await this.onceStopped(replaced, ran => {
+      for (const { id, read, entry, before } of written) {
+        const k = this.known.get(id)
+        if (k !== undefined && ran.has(k)) {
+          k.entry = entry
+          k.read = read
+        } else {
+          this.know(id, 'folder', folders.plugins(this.dataDir, id), read, entry)
+          this.checked(id, 'folder', read, entry.contentHash, false)
+        }
+        const now = this.known.get(id)!
+        now.held = { kind: 'held', state: 'stopped', reason: 'update' }
+        if (before === undefined || before.version === entry.version) continue
+        void this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
+        now.previousVersion = before.version
       }
-      const now = this.known.get(id)!
-      now.held = { kind: 'held', state: 'stopped', reason: 'update' }
-      if (before === undefined || before.version === entry.version) continue
-      void this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
-      now.previousVersion = before.version
-    }
+    })
   }
 
   // ---- staged updates
@@ -669,7 +677,7 @@ export abstract class PluginsChanges extends PluginsInventory {
     const { read } = staged
     const old = k.entry
     const to = read.manifest!.version
-    const landing = await this.landing(id, 'plugin.updated', { plugin: id, from: old.version, to })
+    const landing = await this.landing('plugin.updated', { plugin: id, from: old.version, to })
     if (landing === 'lost') throw new Error('the update record did not land')
     // The bytes that were hashed go in, staged again from memory, never the folder they were read from, which may have
     // changed while the Confirm waited. That folder goes once applied, when it sits in hetu's own staging
@@ -680,16 +688,13 @@ export abstract class PluginsChanges extends PluginsInventory {
     const change = this.classes('update', id, { ...old, version: to, contentHash: read.hash! }, confirm)
     const entry = change.own!.entry!
     await this.writeClassed(id, change, true)
-    if (k.live !== null) {
-      await this.stopForChange(k)
-    }
-    if (old.version !== to) {
-      await this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
-      k.previousVersion = old.version
-    }
-    k.entry = entry
-    k.read = read
-    k.place = placeOf('folder')
+    await this.onceStopped([k], () => {
+      k.entry = entry
+      k.read = read
+      k.place = placeOf('folder')
+      if (old.version !== to) k.previousVersion = old.version
+    })
+    if (old.version !== to) await this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
     await this.allowBuild(old.contentHash, entry.contentHash)
     if (k.held?.reason === 'update') k.held = null
     this.bump(true)

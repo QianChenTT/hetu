@@ -256,9 +256,9 @@ describe('what was typed and not yet sent', () => {
 
 describe('the Limits tab', () => {
   it('names a limit by its words on its line and in its fields’ labels', () => {
-    const set = { limits: { all: { readyMs: 20000 }, plugins: {} } }
+    const set = { limits: { all: { readyMs: 40000 }, plugins: {} } }
     const markup = panel(draw('limits', set))
-    expect(markup).toContain('<span>Time to start <span class="state" data-status="warn">LOOSENED</span></span><span class="limit-now">20 s</span><span class="limit-default muted">10 s</span>')
+    expect(markup).toContain('<span>Time to start <span class="state" data-status="warn">LOOSENED</span></span><span class="limit-now">40 s</span><span class="limit-default muted">30 s</span>')
     expect(markup).toContain('aria-label="Change Time to start"')
     const editing = panel(draw('limits', set, past, { drafts: { 'open:readyMs': '1' } }))
     expect(editing).toContain('aria-label="New value for Time to start"')
