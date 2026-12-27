@@ -70,7 +70,8 @@ const listen = async (plugins = ['footnotes', 'links']) => {
     const scope = window as unknown as Scope
     scope.boxed = []
     scope.letIn = []
-    window.addEventListener('message', ({ data }) => {
+    window.addEventListener('message', ({ data, origin }) => {
+      if (origin !== location.origin) return
       const { hetu, places, url } = data as { hetu?: string, places?: { boxes: { url?: string | null }[] }, url?: string | null }
       if (hetu === 'frames-at') scope.boxed = places!.boxes.flatMap(box => (typeof box.url === 'string' ? [new URL(box.url).searchParams.get('plugin')!] : [])).sort()
       if (hetu === 'focus-let-in') scope.letIn.push(url ?? null)
