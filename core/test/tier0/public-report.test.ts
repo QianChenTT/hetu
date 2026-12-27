@@ -59,6 +59,26 @@ describe('a message in a public log', () => {
     expect(hostile.filter(line => publicMessage(`AssertionError: ${line}`) !== WITHHELD)).toEqual([])
   })
 
+  it('prints a whole line on typed text that did not land and nothing of a line with any other word', () => {
+    const focus = 'D-746: focus is in the editor page on nothing in it, the system has it in no window of hetu, hetu logged no frame.focus-taken'
+    const amounts = [
+      'no read of the note finished', 'another note is in front', 'the note could not be read', 'none of 7 characters',
+      'all 7 characters, but the wait gave up all the same', 'the note grew by 3 of 7 characters',
+      'the note changed by -12 characters, not as the 7 typed',
+    ]
+    for (const amount of amounts) {
+      for (const line of [amount, `${amount}, and the last read failed`, `${amount}; ${focus}`].map(end => `the typed text did not land: ${end}`)) {
+        expect(publicMessage(`Error: ${line}\n    at x`), line).toBe(line)
+      }
+    }
+    const hostile = [
+      'my private words', 'none of my characters', 'none of 7 characters of private words', 'none of 7 characters; private words',
+      'none of 7 characters, private words', `none of 7 characters; ${focus}, private words`, `none of 7 characters; ${focus}: private words`,
+      `none of 7 characters private words; ${focus}`, 'the note grew by /home/private/a.md of 7 characters',
+    ]
+    expect(hostile.filter(end => publicMessage(`Error: the typed text did not land: ${end}`) !== WITHHELD)).toEqual([])
+  })
+
   it('cuts a page\'s text and a call log off a message it knows and keeps a system error\'s code alone', () => {
     expect(publicMessage('Error: pressed 3 times and never saw the install Confirm. The page shows: Reads notes')).toBe('pressed 3 times and never saw the install Confirm')
     expect(publicMessage('TimeoutError: locator.click: Timeout 10000ms exceeded.\nCall log:\n  - <div class="row">x</div> intercepts')).toBe('locator.click: Timeout 10000ms exceeded')
