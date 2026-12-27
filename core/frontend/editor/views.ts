@@ -102,6 +102,7 @@ export class ViewList {
       if (held.first) {
         held.down = true
         held.size = null
+        held.runtimeTitle = null
       } else {
         this.remove(held, false)
       }

@@ -1,7 +1,8 @@
 import { EditorState, Text } from '@codemirror/state'
 import { Tree } from '@lezer/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS, parseBridgeCall } from '../api/editor.ts'
+import { type LinkHit, linkAt, type Mark, mark, MARKS_PER_SECOND, MAX_MARKS } from '../api/editor.ts'
+import { parseDrawerCall } from '../api/ui.ts'
 import { MAX_NAME_LENGTH } from '../api/ids.ts'
 import { OPEN_GRACE_MS } from '../api/ui-limits.ts'
 import { Drawer, type Instance, type PortLike } from '../frontend/editor/bridge.ts'
@@ -40,8 +41,8 @@ describe("a link mark's shape", () => {
 
   it('comes in a decorate call the drawer reads', () => {
     const text = JSON.stringify({ v: 1, kind: 'call', id: 1, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks: [link(0, 3, 'a')] } })
-    expect(parseBridgeCall(text)).toMatchObject({ args: { marks: [{ kind: 'link', id: 'a' }] } })
-    expect(parseBridgeCall(text.replace('"id":"a"', '"id":"a b"'))).toBe(null)
+    expect(parseDrawerCall(text)).toMatchObject({ args: { marks: [{ kind: 'link', id: 'a' }] } })
+    expect(parseDrawerCall(text.replace('"id":"a"', '"id":"a b"'))).toBe(null)
   })
 })
 
@@ -251,6 +252,46 @@ describe("the open a click on a link mark gives its plugin", () => {
     expect(await alpha.openNote('b.md')).toBe(null)
     expect(await alpha.openNote('c.md')).toBe(null)
     expect(opens).toEqual([{ path: 'b.md', place: 'focus' }, { path: 'c.md', place: 'behind' }])
+  })
+
+  // EP-19.82: opens with no click behind them wait for room, so no plugin's many use up what the window may send
+  it('goes ahead of the hundreds another plugin asks for, which open a few at a time', async () => {
+    const { plugin, click, opens } = started({ alpha: opener, beta: opener })
+    const [alpha, beta] = [plugin('alpha'), plugin('beta')]
+    const asked = Array.from({ length: 300 }, (_, n) => beta.openNote(`${n}.md`))
+    await settle()
+    await click({ owner: 'alpha', id: 'a' })
+    void alpha.openNote('clicked.md')
+    await vi.waitFor(() => expect(opens).toContainEqual({ path: 'clicked.md', place: 'focus' }), { interval: 5 })
+    expect(opens.length).toBeLessThan(100)
+    await Promise.all(asked)
+  })
+
+  it('leaves nothing of a plugin that ended: its opens that waited come to nothing and a new run of it waits behind none', async () => {
+    const { plugin, opens } = started({ beta: opener })
+    const beta = plugin('beta')
+    for (let n = 0; n < 300; n++) void beta.openNote(`old-${n}.md`)
+    await settle()
+    const again = plugin('beta', 2)
+    void again.openNote('new.md')
+    await vi.waitFor(() => expect(opens.map(each => each.path)).toContain('new.md'), { interval: 5 })
+    // Those that had their turn before it ended may still land, and at 50 a second more of the rest would have by now
+    await new Promise(resolve => setTimeout(resolve, 400))
+    expect(opens.length).toBeLessThanOrEqual(51)
+  })
+
+  it('opens nothing for a plugin that ended while what it reaches was still asked', async () => {
+    const { plugin, drawer, opens } = started({ beta: opener })
+    const beta = plugin('beta')
+    await settle()
+    // More than the first burst, so the last wait at the ask of their path and not yet for a turn
+    for (let n = 0; n < 420; n++) void beta.openNote(`${n}.md`)
+    await settle()
+    drawer.end('beta', 1)
+    const { length } = opens
+    // Nothing opens, so no event ends this: in a second those that waited would have had their turn, the last at 0.4 s
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    expect(opens.length).toBe(length)
   })
 
   it('is one for each click, two clicks with no open between them giving one', async () => {

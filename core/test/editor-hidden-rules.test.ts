@@ -205,6 +205,82 @@ describe('a line hidden whole, which has no place on screen for the caret (D-300
     }
   })
 
+  // Lines hidden with the line break after them leave the empty line below them on screen, as one row
+  it('rests the caret on an empty line below lines hidden with their line break, from any place in them (EP-19.73)', () => {
+    const above: Mark[] = [{ kind: 'hide', from: 4, to: 12 }]
+    for (let at = 4; at <= 12; at++) expect(head(settled(note('top\n@a1\n@a2\n\nend', above, at)))).toBe(12)
+    for (let at = 0; at <= 8; at++) expect(head(settled(note('@a1\n@a2\n\nend', [{ kind: 'hide', from: 0, to: 8 }], at)))).toBe(8)
+    expect(head(settled(note('top\n@a1\n', [{ kind: 'hide', from: 4, to: 8 }], 8)))).toBe(8)
+    // With text on the line the caret rests before it, and with no break hidden the empty line is a row of its own
+    expect(head(settled(note('top\n@a1\nend', [{ kind: 'hide', from: 4, to: 8 }], 8)))).toBe(8)
+    expect(head(settled(note('top\n@a1\n\nend', [{ kind: 'hide', from: 4, to: 7 }], 8)))).toBe(8)
+  })
+
+  it('leaves the caret on an empty line between two hidden ranges, never in the text hidden after it (EP-19.73)', () => {
+    const around: Mark[] = [{ kind: 'hide', from: 0, to: 4 }, { kind: 'hide', from: 4, to: 8 }]
+    for (const text of ['@a1\n\n@b1', '@a1\n\n@b1\nend']) {
+      const state = note(text, around, 4)
+      expect(settle(state, sets(state))).toBe(null)
+    }
+    // One range over the empty line too hides it, whatever other ranges meet there
+    expect(head(settled(note('@a1\n\n@b1\nend', [{ kind: 'hide', from: 0, to: 8 }], 4)))).toBe(9)
+    expect(head(settled(note('@a1\n\n@b1\nend', [{ kind: 'hide', from: 0, to: 8 }, ...around], 4)))).toBe(9)
+  })
+
+  // A click right of that row and an arrow land elsewhere in the lines hidden around it
+  it('brings the caret to that empty line from any place in the lines hidden around it, the way it travels too (EP-19.73)', () => {
+    const between: Mark[] = [{ kind: 'hide', from: 4, to: 8 }, { kind: 'hide', from: 8, to: 12 }]
+    for (const text of ['top\n@a1\n\n@b1', 'top\n@a1\n\n@b1\nend']) {
+      for (let at = 4; at <= 12; at++) {
+        for (const from of [null, 0, text.length]) {
+          const state = note(text, between, at)
+          expect(settle(state, sets(state), from)?.main.head ?? at, `${at} from ${from}`).toBe(8)
+        }
+      }
+      expect(head(press(note(text, between, 3), right))).toBe(8)
+      expect(head(press(note(text, between, 8), left))).toBe(3)
+    }
+    const below = note('top\n@a1\n\n@b1\nend', between, 13)
+    expect(head(press(below, left))).toBe(8)
+    expect(head(press(note('top\n@a1\n\n@b1\nend', between, 8), right))).toBe(13)
+    // Two empty lines with each break hidden are one row, and a caret on either stays
+    const two: Mark[] = [{ kind: 'hide', from: 0, to: 4 }, { kind: 'hide', from: 4, to: 5 }, { kind: 'hide', from: 5, to: 9 }]
+    for (const [at, rest] of [[0, 4], [4, 4], [5, 5], [7, 4], [9, 4]]) expect(head(settled(note('@a1\n\n\n@b1', two, at)))).toBe(rest)
+  })
+
+  it('brings the caret to that empty line past a widget drawn on its row (EP-19.73)', () => {
+    const between: Mark[] = [{ kind: 'hide', from: 4, to: 8 }, { kind: 'hide', from: 8, to: 12 }]
+    for (const place of [4, 8, 12]) {
+      const marks: Mark[] = [...between, { kind: 'widget', from: place, to: place, text: 'i' }]
+      for (let at = 4; at <= 12; at++) expect(head(settled(note('top\n@a1\n\n@b1', marks, at))), `widget at ${place}, put at ${at}`).toBe(8)
+    }
+  })
+
+  // Hidden marks and a plugin's marks come as sets of their own, in either order
+  it('takes no line for that empty line that another set of marks hides, whichever comes first (EP-19.73)', () => {
+    const text = '@a1\n\n@b1\nend'
+    const [over, after] = [0, 4].map(from => sets(note(text, [{ kind: 'hide', from, to: 8 }])))
+    for (const both of [[...after!, ...over!], [...over!, ...after!]]) {
+      expect(settle(note(text, [], 4), both)?.main.head).toBe(9)
+    }
+  })
+
+  it('rests the caret before a widget over the line break above lines hidden down to an empty line (EP-19.73)', () => {
+    const marks: Mark[] = [{ kind: 'hide', from: 0, to: 3 }, { kind: 'widget', from: 3, to: 4, text: 'w' }, { kind: 'hide', from: 4, to: 8 }]
+    expect(head(settled(note('## \n@a1\n\nend', marks, 0)))).toBe(3)
+  })
+
+  it('deletes and breaks the line on that empty line alone, leaving the hidden lines (EP-19.73)', () => {
+    const state = note('top\n@a1\n\nend', [{ kind: 'hide', from: 4, to: 8 }], 8)
+    expect(backspace(state, sets(state))).toBe(null)
+    expect(press(state, del).doc.toString()).toBe('top\n@a1\nend')
+    expect(beforeBreak(state, sets(state))).toBe(null)
+    expect(head(press(state, left))).toBe(3)
+    expect(head(press(state, right))).toBe(9)
+    const between = note('@a1\n\n@b1', [{ kind: 'hide', from: 0, to: 4 }, { kind: 'hide', from: 4, to: 8 }], 4)
+    expect(beforeBreak(between, sets(between))).toBe(null)
+  })
+
   it('leaves the caret on a hidden line a widget draws on, such as an untitled callout with its icon', () => {
     const state = note('> [!note]\nab', [{ kind: 'hide', from: 0, to: 9 }, { kind: 'widget', from: 9, to: 9, text: 'i' }], 9)
     expect(settle(state, sets(state))).toBe(null)
@@ -298,18 +374,19 @@ describe('a line hidden whole, which has no place on screen for the caret (D-300
     for (const command of [wordBack, lineBack]) expect(press(note(footnotes, definitions, 4), command).doc.toString()).toBe('\n\n[^1]: a\n[^2]: b')
   })
 
-  // A selection's edges are trim's, so a step of Shift with an arrow takes the hidden line in and stops there, the line
-  // break past it left for the next step
-  it('is taken into a selection a step of Shift with an arrow at a time and deleted with it', () => {
+  // A step of Shift with an arrow takes the line break before the hidden line, which goes with no key while the line is
+  // left out, and the next takes the line in with the break past it (EP-19.25)
+  it('is taken into a selection by Shift with an arrow only with the line break on its other side, and deleted with both', () => {
     const once = press(note(setext, underline, 5), shiftRight)
-    expect(selected(once)).toBe('\n==')
-    expect(press(once, del).doc.toString()).toBe('Title\nbody')
+    expect(selected(once)).toBe('\n')
+    expect(press(once, del).doc.toString()).toBe(setext)
     const twice = press(once, shiftRight)
     expect(selected(twice)).toBe('\n==\n')
     expect(press(twice, del).doc.toString()).toBe('Titlebody')
     const up = press(note(setext, underline, 9), shiftLeft)
-    expect(selected(up)).toBe('==\n')
-    expect(press(up, backspace).doc.toString()).toBe('Title\nbody')
+    expect(selected(up)).toBe('\n')
+    expect(press(up, backspace).doc.toString()).toBe(setext)
+    expect(selected(press(up, shiftLeft))).toBe('\n==\n')
   })
 })
 
@@ -487,6 +564,12 @@ describe('Backspace and Delete', () => {
     expect(word(11, false)).toBe('x **bold**y\n## Title')
     expect(word(2, true)).toBe('x **** y\n## Title')
   })
+
+  it('take a word with Ctrl less a hidden range that starts lines above, with a shorter one beside its start', () => {
+    const marks: Mark[] = [{ kind: 'hide', from: 1, to: 9 }, { kind: 'hide', from: 1, to: 2, edge: 'close' }, { kind: 'hide', from: 11, to: 12 }]
+    const state = note(' .\nbdc baa. ', marks, 10)
+    expect(removeTo(state, sets(state), false, 'word')?.changes).toEqual([{ from: 9, to: 10 }])
+  })
 })
 
 describe('Enter', () => {
@@ -509,6 +592,16 @@ describe('Enter', () => {
     const plain: Mark[] = [{ kind: 'hide', from: 2, to: 4 }, { kind: 'hide', from: 8, to: 10 }]
     expect(enter(note('x **bold**', plain, 8))).toBe('x **bold**\n')
     expect(enter(note('x **bold**', plain, 2))).toBe('x \n**bold**')
+  })
+
+  it('goes by the marker sent first of two hidden over one range', () => {
+    const marker = (edge: 'open' | 'close'): Mark => ({ kind: 'hide', from: 2, to: 4, edge })
+    const at = (marks: Mark[]) => {
+      const state = note('ab**cd', marks, 3)
+      return beforeBreak(state, sets(state))?.selection
+    }
+    expect(at([marker('close'), marker('open')])).toEqual({ anchor: 4 })
+    expect(at([marker('open'), marker('close')])).toEqual({ anchor: 2 })
   })
 
   // The footnotes' definitions are one hidden piece to the note's end that says it closes. Past it, the break would be made
@@ -611,6 +704,15 @@ describe('a caret a plugin placed in answer to the human', () => {
     const state = placed(10)
     expect(head(settled(state.update({ selection: { anchor: 10 } }).state))).toBe(8)
     expect(head(settled(state.update({ changes: { from: 0, insert: 'a' } }).state))).toBe(9)
+  })
+
+  it('rests on the empty line of hidden lines when placed after a closing marker in them (EP-19.73)', () => {
+    const above: Mark[] = [{ kind: 'hide', from: 4, to: 7, edge: 'close' }, { kind: 'hide', from: 7, to: 8 }]
+    const cases: [string, Mark[]][] = [['top\n@a1\n\nend', above], ['top\n@a1\n\n@b1\nend', [...above, { kind: 'hide', from: 8, to: 12 }]]]
+    for (const [doc, marks] of cases) {
+      const state = EditorState.create({ doc, extensions: [pluginMarks, hiddenRules] }).update({ effects: setMarks.of({ owner: 'marks', set: 's', marks }) }).state
+      expect(head(settled(state.update({ selection: { anchor: 7 }, effects: placeCaret.of(7) }).state)), doc).toBe(8)
+    }
   })
 
   it('rests as any caret when placed anywhere but just after a closing marker', () => {

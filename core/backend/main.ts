@@ -259,8 +259,8 @@ async function start(): Promise<void> {
     })
     const runtime = electronRuntime(() => new MessageChannelMain(), withDrawers(renderer, drawers, views), limit, utility)
 
-    // The one trusted window with its way into the router, made before its page loads. Its input delay lives here in
-    // main, so a Confirm counts only once it armed
+    // The one trusted window with its way into the router, made before its page loads. What it hears and counts lives
+    // here in main, so a Confirm counts only by a press main itself judged
     const trusted = new TrustedWindow({
       quitting: () => quitting.started(), showing: () => router?.showing(), open: () => {
         const window = show(openTrusted(BrowserWindow, sessions.trusted, LOCKED, placement(() => !quitting.started()), path.join(here, 'trusted-preload.js')))
@@ -332,7 +332,7 @@ async function start(): Promise<void> {
             if (picking) throw { code: 'throttled' }
             picking = true
             try {
-              return await pickFolder(trusted, (parent, options) => dialog.showOpenDialog(parent as unknown as BrowserWindow, options), change => manager.request(change, call.caller))
+              return await pickFolder(trusted, (parent, options) => dialog.showOpenDialog(parent as unknown as BrowserWindow, options), change => manager.request(change, call))
             } finally {
               picking = false
             }
@@ -386,7 +386,6 @@ async function start(): Promise<void> {
           else throw { code: 'unavailable' }
           return null
         },
-        armed: caller => trusted.armed(caller),
         takePress: caller => trusted.takePress(caller),
         first: request => trusted.first(request),
       },
@@ -419,11 +418,10 @@ async function start(): Promise<void> {
       // press main pushes lands outside it by where the page placed its frames. None at first, so a key headed for any
       // frame before the page's word is dropped
       const letIn = new LetIn()
-      // Main hears the page's word on it, with the last press the page heard, and where the page placed its frames, each
-      // word from the page's own frame only
+      // Main hears the page's word on it, with the last press the page heard, where the page placed its frames and its ask
+      // of the last press pushed, each from the page's own frame only
       const fromPage = (event: { senderFrame: unknown }) => checkSender(event.senderFrame as SenderFrame | null, contents.mainFrame, 'editor')
-      contents.ipc.on('hetu:focus-let-in', (event, told: unknown) => fromPage(event) && letIn.told(told))
-      contents.ipc.on('hetu:frames-at', (event, told: unknown) => fromPage(event) && letIn.placed(told))
+      letIn.listen(contents, fromPage)
       contents.ipc.on('hetu:own-edit', (event, told: unknown) => fromPage(event) && pageEdit(told, contents))
       // macOS's edited dot, which follows the note in front as the page told it until a quit starts. Nothing elsewhere
       contents.ipc.on('hetu:edited', (event, told: { edited?: unknown } | null) => {

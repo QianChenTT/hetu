@@ -18,6 +18,8 @@ type ShellActs = Pick<Shell, 'open' | 'hideUnsigned'>
 type Act = (instance: string, action: NoteAction) => void
 // toNote moves focus to the note the bar is about
 type NoteBarActs = { act: Act, toNote: () => void }
+// What the row says of a tab that closed, and its way back
+type ClosedTab = { closed?: EditorState['closed'], reopen?: () => void }
 // The title's element, the bar's words once it failed
 type Title = RefObject<HTMLElement | null>
 // openLayers is the window's one, which holds what is open to its rules. pickRaw is the human's pick of what Real text
@@ -25,7 +27,7 @@ type Title = RefObject<HTMLElement | null>
 type LayerActs = { openLayers: OpenLayers, menu: MenuActs, pickRaw: (path: string | null) => void }
 // The Views button
 type ViewsButton = RefObject<HTMLButtonElement | null>
-type CoreLayerProps = NoteBarActs & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs, windowState: WindowState }
+type CoreLayerProps = NoteBarActs & Pick<ClosedTab, 'reopen'> & { store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, layers: LayerActs, windowState: WindowState }
 
 // A press of the mouse leaves focus where it is
 function keepFocus(event: MouseEvent): void {
@@ -65,7 +67,7 @@ export class Banner extends FocusHeld<{ shell: ShellActs, lines: readonly Banner
     const { shell, lines } = this.props
     return (
       <ul ref={this.box} id="banner" tabIndex={-1} hidden={lines.length === 0}>
-        {lines.map(({ text, hide }) => <li key={text}>{text}{hide !== null && <HideControl shell={shell} hide={hide} />}</li>)}
+        {lines.map(({ text, hide }) => <li key={text} className="line read">{text}{hide !== null && <HideControl shell={shell} hide={hide} />}</li>)}
       </ul>
     )
   }
@@ -74,25 +76,34 @@ export class Banner extends FocusHeld<{ shell: ShellActs, lines: readonly Banner
 // Each opens the trusted window at its request
 export function Notices({ shell, notices }: { shell: ShellActs, notices: readonly Notice[] }) {
   return (
-    <div id="notices" hidden={notices.length === 0}>
+    <div id="notices" className="line" hidden={notices.length === 0}>
       {notices.map(({ id, text }) => <button key={id} type="button" onClick={() => shell.open(id)}>{text}</button>)}
     </div>
   )
 }
 
-// Focus on a button that went, with the bar or alone, goes to the note
-export class NoteBar extends FocusHeld<NoteBarActs & { notice: NoteNotice | null }, HTMLDivElement> {
+// Focus on a button that went, with the bar or alone, goes to the note. A tab that closed has the row before the notice of
+// the note now in front, whose own comes back after
+export class NoteBar extends FocusHeld<NoteBarActs & ClosedTab & { notice: NoteNotice | null }, HTMLDivElement> {
   override componentDidUpdate(_props: unknown, _state: unknown, held: Element | null): void {
     if (held !== null && this.box.current?.contains(held) === false) this.props.toNote()
   }
 
   override render() {
-    const { notice, act } = this.props
+    const { notice, act, closed = null, reopen } = this.props
+    if (closed !== null) {
+      return (
+        <div ref={this.box} id="note-bar" className="line" data-hetu="note-bar">
+          <span key="closed" id="note-actions" className="actions"><button key={`reopen ${closed.path}`} type="button" onClick={({ nativeEvent }) => nativeEvent.isTrusted && reopen?.()}>Reopen</button></span>
+          <span id="note-text"><bdi>{closed.name}</bdi> closed, its text is a draft</span>
+        </div>
+      )
+    }
     const { text, actions } = notice === null ? { text: '', actions: [] } : noteBar(notice)
     return (
-      <div ref={this.box} id="note-bar" data-hetu="note-bar" hidden={notice === null}>
+      <div ref={this.box} id="note-bar" className="line" data-hetu="note-bar" hidden={notice === null}>
         <span id="note-text">{text}</span>
-        <span id="note-actions">
+        <span id="note-actions" className="actions">
           {notice !== null && actions.map(action => (
             <button key={`${notice.instance} ${action} ${text}`} type="button" onClick={() => act(notice.instance, action)}>{noteActionLabels[action]}</button>
           ))}
@@ -102,18 +113,22 @@ export class NoteBar extends FocusHeld<NoteBarActs & { notice: NoteNotice | null
   }
 }
 
-const securityButton = (shell: ShellActs) => <button type="button" id="security" onClick={() => shell.open()}>Plugins and security</button>
+// Opens another window, which asks more of the person, so its word ends in an ellipsis
+const securityButton = (shell: ShellActs) => <button type="button" id="security" onClick={() => shell.open()}><span>Plugins and security…</span></button>
 
-// The window's own bar, its top row in place of the system's title bar. Its empty part drags the window, what is
-// pressed in it doesn't
+// The window's own bar, its top row in place of the system's title bar: the app's buttons at the left end, the title and
+// the part the window is dragged by after them and the window's own minimize, maximize and close at the right end, so a
+// slip from one group never lands on the other
 type BarProps = { state: EditorState, store: EditorStore, shell: ShellActs, title: Title, views: ViewsButton, windowState: WindowState }
 export function Bar({ state, store, shell, title, views, windowState }: BarProps) {
   return (
     <header id="bar">
+      <span id="app-controls">
+        <button type="button" id="raw-open" aria-pressed={state.layer === 'raw'} onClick={() => store.toggle('raw')}><span>Real text</span></button>
+        <button ref={views} type="button" id="views" aria-haspopup="dialog" aria-expanded={state.layer === 'menu'} aria-controls="menu" onClick={() => store.toggle('menu')}><span>Views and look</span></button>
+        {securityButton(shell)}
+      </span>
       <span ref={title} id="title" data-hetu="note-title" tabIndex={-1}>{titleText(state)}</span>
-      <button type="button" id="raw-open" onClick={() => store.toggle('raw')}>Real text</button>
-      <button ref={views} type="button" id="views" onClick={() => store.toggle('menu')}>Views</button>
-      {securityButton(shell)}
       <WindowControls state={windowState} />
     </header>
   )
@@ -123,7 +138,7 @@ export function Bar({ state, store, shell, title, views, windowState }: BarProps
 const AFTER = 'Your notes still work below. Save them, then quit and start hetu again'
 // windowState is there for the bar, whose window buttons stay when it failed, so the window can still be closed
 type FailedProps = { words: RefObject<HTMLElement | null>, shell: ShellActs, windowState?: WindowState }
-const alert = (id: string, words: FailedProps['words'], text: string) => <span ref={words} id={id} role="alert" tabIndex={-1}>{text}</span>
+const alert = (id: string, words: FailedProps['words'], text: string) => <span ref={words} id={id} className="pad" role="alert" tabIndex={-1}>{text}</span>
 export const failedParts = {
   banner: ({ words }: FailedProps) => <div id="banner">{alert('banner-failed', words, `hetu couldn’t draw its warnings here. ${AFTER}`)}</div>,
   notices: ({ words }: FailedProps) => <div id="notices">{alert('notices-failed', words, 'hetu couldn’t draw the requests that wait here. Plugins and security shows them')}</div>,
@@ -177,7 +192,7 @@ export function PageLayers({ state, store, shell, views, layers }: Pick<CoreLaye
   )
 }
 
-export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers, windowState }: CoreLayerProps & { state: EditorState }) {
+export function CoreLayerBody({ state, store, shell, title, views, act, toNote, layers, windowState, reopen }: CoreLayerProps & { state: EditorState }) {
   const pageLayers = <Part name="pageLayers" shell={shell} draw={() => <PageLayers state={state} store={store} shell={shell} views={views} layers={layers} />} />
   return (
     <Layers layers={layers.openLayers} id="page-layers" within={pageLayers}>
@@ -185,7 +200,7 @@ export function CoreLayerBody({ state, store, shell, title, views, act, toNote, 
       <Part name="bar" shell={shell} words={title} windowState={windowState} draw={() => <Bar state={state} store={store} shell={shell} title={title} views={views} windowState={windowState} />} />
       <Part name="banner" shell={shell} draw={() => <Banner shell={shell} lines={state.banner.lines} title={title} />} />
       <Part name="notices" shell={shell} draw={() => <Notices shell={shell} notices={state.banner.notices} />} />
-      <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} act={act} toNote={toNote} />} />
+      <Part name="noteBar" shell={shell} draw={() => <NoteBar notice={noticeOf(state)} closed={state.closed} reopen={reopen} act={act} toNote={toNote} />} />
     </Layers>
   )
 }

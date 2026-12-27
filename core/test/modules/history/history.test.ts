@@ -27,6 +27,11 @@ beforeEach(async () => {
 
 afterEach(cleanup)
 
+async function repoDir(): Promise<string> {
+  const home = path.join(where.dataDir, 'host', 'history')
+  return path.join(home, (await readdir(home)).find(name => /^[0-9a-f]{16}$/.test(name))!, 'shadow.git')
+}
+
 describe('before it can serve', () => {
   it('answers unavailable until it has started and a notes folder is picked', async () => {
     const history = createHistory()
@@ -529,12 +534,67 @@ describe('where the history lives', () => {
   })
 })
 
-describe('what a stopped git leaves behind', () => {
-  async function repoDir(): Promise<string> {
-    const home = path.join(where.dataDir, 'host', 'history')
-    return path.join(home, (await readdir(home)).find(name => /^[0-9a-f]{16}$/.test(name))!, 'shadow.git')
+describe('a git that cannot say what the last commit is', () => {
+  const failed = { refused: expect.objectContaining({ message: expect.stringMatching(/^git rev-(parse|list) ended with /) }) }
+
+  // The real git behind a script that fails the next rev-parse once armed, as end says
+  async function failsOnce(end: string) {
+    const real = (await findProgram('git', { path: process.env.PATH, outside: [] }))!
+    const bin = path.join(where.base, 'cmd')
+    await mkdir(bin)
+    const armed = path.join(where.base, 'armed')
+    await writeFile(path.join(bin, 'git'), `#!/bin/sh
+case " $* " in
+  *' rev-parse '*) if [ -e '${armed}' ]; then /bin/rm '${armed}'; ${end}; fi;;
+esac
+exec '${real}' "$@"
+`, { mode: 0o755 })
+    return { path: bin, arm: () => writeFile(armed, '') }
   }
 
+  const ends = [['exits 1', 'exit 1'], ['exits 128', 'exit 128'], ['is killed', 'kill -KILL $$']]
+
+  it.skipIf(onWindows).each(ends)('fails a log, and never lists no commit, when rev-parse %s', async (_, end) => {
+    const once = await failsOnce(end)
+    const history = await started(where, { path: once.path })
+    await commitOf(history, ['a.md'], 'first')
+    await once.arm()
+    expect(await ask(history, 'history.log', { path: 'a.md' })).toEqual(failed)
+    expect((await logOf(history, 'a.md')).map(listed => listed.message)).toEqual(['first'])
+  })
+
+  it.skipIf(onWindows).each(ends)('fails a commit of deletions, and never answers none, when rev-parse %s', async (_, end) => {
+    const once = await failsOnce(end)
+    const history = await started(where, { path: once.path })
+    await commitOf(history, ['a.md'])
+    await rm(path.join(where.notes, 'a.md'))
+    await once.arm()
+    expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'gone' })).toEqual(failed)
+    expect(await commitOf(history, ['a.md'], 'gone')).toMatch(/^[0-9a-f]{40}$/)
+    expect((await logOf(history, 'a.md')).map(listed => listed.message)).toEqual(['gone', 'save'])
+  })
+
+  it.each([['holds no id', 'garbage\n'], ['is empty', ''], ['names a commit that is gone', `${'1'.repeat(40)}\n`]])('fails a log and a commit of deletions when the branch %s', async (_, ref) => {
+    const history = await started(where)
+    await commitOf(history, ['a.md'])
+    await writeFile(path.join(await repoDir(), 'refs', 'heads', 'main'), ref)
+    await rm(path.join(where.notes, 'a.md'))
+    expect(await ask(history, 'history.log', { path: 'a.md' })).toEqual(failed)
+    expect(await ask(history, 'history.commit', { paths: ['a.md'], message: 'gone' })).toEqual(failed)
+  })
+
+  it('reads a repo with no commit as empty, one holding objects no commit names too', async () => {
+    const history = await started(where)
+    expect(await logOf(history, 'a.md')).toEqual([])
+    expect(await ask(history, 'history.commit', { paths: ['gone.md'], message: 'x' })).toEqual({ commit: null })
+    // As a first commit that failed after storing a note leaves it
+    await promisify(execFile)('git', ['--git-dir', await repoDir(), 'hash-object', '-w', path.join(where.notes, 'a.md')])
+    expect(await logOf(history, 'a.md')).toEqual([])
+    expect(await commitOf(history, ['a.md'])).toMatch(/^[0-9a-f]{40}$/)
+  })
+})
+
+describe('what a stopped git leaves behind', () => {
   it('commits through an index lock a git ended mid-write left, since history alone writes its repo', async () => {
     const history = await started(where)
     await commitOf(history, ['a.md'])

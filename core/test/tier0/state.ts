@@ -6,13 +6,15 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Frame, Locator, Page } from 'playwright'
 import { readFocus, type Focus } from './input.ts'
+import { namePattern } from '../drawn-name.ts'
 import { CORE_ANSWER } from '../waits.ts'
 import type { Instance } from './instance.ts'
 
 // Each open note's editor: whether the editors hold it current, whether the layout laid it on screen, whether focus is
 // in it and its text as CodeMirror holds it, null when CodeMirror's view couldn't be found from its element
 export type Editor = { instance: string, current: boolean, shown: boolean, focused: boolean, text: string | null }
-// A tab's text and its title attribute, which the page sets from one value, so only the text is compared
+// A tab's words as they are compared and its title attribute. A note's words are its path from the title, with what the
+// tab draws added where that is no name of the path
 export type Tab = { instance: string, text: string, title: string }
 export type Row = { path: string, folder: boolean, expanded: boolean, selected: boolean }
 // The Files view: whether its frame is on screen and its rows, null with a problem when they can't be read
@@ -27,8 +29,8 @@ export type State = {
   noteBar: string | null
   editors: Editor[]
   tabs: Tab[]
-  // The Views menu's stars by view key while it is open, null while it is closed, a star null when no one button in
-  // the row is named ★ or ☆
+  // The Views menu's keep boxes by view key while it is open, null while it is closed, a box null when its row holds no
+  // one box. A status row item has no box, so its row is left out
   menu: Record<string, boolean | null> | null
   // The favorites as settings hold them on disk, null before any were written
   favorites: string[] | null
@@ -44,7 +46,17 @@ export type Disagreement = { places: [string, string], values: [unknown, unknown
 
 // The editor window's own places in one read of its page, so they are read at one moment. On screen means the browser
 // would draw it, by checkVisibility, whatever hides it
-export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() => {
+export const readPage = async (editor: Pick<Page, 'evaluate'>) => {
+  const page = await inPage(editor)
+  return { ...page, tabs: page.tabs.map(named) }
+}
+
+function named({ drawn, ...tab }: Tab & { drawn: string | null }): Tab {
+  if (drawn === null || namePattern(tab.title).test(drawn)) return tab
+  return { ...tab, text: `${tab.text} [draws "${drawn}"]` }
+}
+
+const inPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() => {
   const all = (selector: string, under: ParentNode = document) => [...under.querySelectorAll<HTMLElement>(selector)]
   const seen = (element: HTMLElement | null) => element !== null && element.checkVisibility()
   // CodeMirror's view from its content element, as its own findFromDOM finds it, in this version and the one before
@@ -53,10 +65,10 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
     const view = (content?.cmTile?.root?.view ?? content?.cmView?.rootView?.view) as { state: { sliceDoc(): string } } | undefined
     return view === undefined ? null : view.state.sliceDoc()
   }
-  // A row's star: the one button in it named ★ or ☆, by its label or else its text
-  const starOf = (row: HTMLElement) => {
-    const named = all('button, [role=button]', row).map(button => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim()).filter(name => name === '★' || name === '☆')
-    return named.length === 1 ? named[0] === '★' : null
+  // A row's keep box: the one checkbox in it, ticked or not
+  const keptOf = (row: HTMLElement) => {
+    const boxes = all('[role=checkbox]', row)
+    return boxes.length === 1 ? boxes[0]!.getAttribute('aria-checked') === 'true' : null
   }
   const menu = document.querySelector<HTMLElement>('[data-hetu="views-menu"]')
   const bar = document.querySelector<HTMLElement>('[data-hetu="note-bar"]')
@@ -67,8 +79,19 @@ export const readPage = (editor: Pick<Page, 'evaluate'>) => editor.evaluate(() =
       instance: element.dataset.hetuEditor!, current: element.hasAttribute('data-hetu-current'), shown: seen(element),
       focused: element.contains(document.activeElement), text: textOf(element),
     })),
-    tabs: all('[data-hetu-tab]').map(element => ({ instance: element.dataset.hetuTab!, text: element.textContent ?? '', title: element.title })),
-    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').map(row => [row.dataset.hetuMenuView!, starOf(row)])) : null,
+    // A note's tab reads as its note's path, which its title holds whole, and (unsaved) where it says so, a GONE tab saying
+    // it by its mark on the element. A view's tab reads as it is drawn
+    tabs: all('[data-hetu-tab]').map(element => {
+      const instance = element.dataset.hetuTab!
+      const mark = element.querySelector('.tab-mark')?.textContent
+      const unsaved = mark === 'unsaved' || (mark === 'GONE' && element.dataset.unsaved !== undefined)
+      const view = instance.startsWith('v')
+      return {
+        instance, text: view ? element.textContent ?? '' : `${element.title}${unsaved ? ' (unsaved)' : ''}`, title: element.title,
+        drawn: view ? null : element.querySelector('.tab-name')?.textContent ?? '',
+      }
+    }),
+    menu: seen(menu) ? Object.fromEntries(all('[data-hetu-menu-view]').filter(row => row.dataset.hetuMenuItem === undefined).map(row => [row.dataset.hetuMenuView!, keptOf(row)])) : null,
     drawer: all('div[data-hetu-view]').map(root => ({
       owner: root.dataset.hetuOwner!, instance: root.dataset.hetuView!, shown: seen(root),
       // A field draws its value, else its placeholder, which innerText leaves out, so a view of a field alone, as
@@ -182,7 +205,7 @@ const foldersOf = (file: string) => file.split('/').slice(0, -1).map((_, at, par
 //   skeleton and the plain one alike, so two shown is a disagreement too
 // - each note whose tab says saved against its file, a note whose file left only with the note bar saying so
 // - focus in an editor against the current note, and the frame main says has focus against that frame's own word
-// - the menu's stars against the settings
+// - the menu's keep boxes against the settings
 // - the Files rows of a shown Files view, notes and folders, against the files both ways, and a shown Files view whose
 //   rows can't be read
 // - each row of a drawn view carrying a note against the files, each drawn view against its tab and a shown one
@@ -230,8 +253,8 @@ export function disagreements(state: State): Disagreement[] {
 
   if (state.menu !== null) {
     const favorites = new Set(state.favorites ?? [])
-    for (const [key, star] of Object.entries(state.menu)) {
-      if (star !== favorites.has(key)) differ(`Views menu star of ${key}`, star === null ? '(no one star)' : star ? '★' : '☆', 'settings favorites', [...favorites])
+    for (const [key, kept] of Object.entries(state.menu)) {
+      if (kept !== favorites.has(key)) differ(`Views menu keep box of ${key}`, kept === null ? '(no one box)' : kept ? 'ticked' : 'unticked', 'settings favorites', [...favorites])
     }
   }
 
@@ -287,11 +310,15 @@ export async function settle(read: () => Promise<State>, options: AgreeOptions =
   const began = Date.now()
   let since: number | null = null
   let reads = 0
-  let last = 'no read finished'
+  let last = ''
+  let finished = 0
+  let slowest = 0
   for (;;) {
     const at = Date.now()
     try {
       const state = await read()
+      finished++
+      slowest = Math.max(slowest, Date.now() - at)
       const found = disagreements(state)
       if (!landed(state)) last = 'the action never landed'
       else if (found.length > 0) last = `the places showing hetu's state disagree:\n${said(found)}`
@@ -304,7 +331,8 @@ export async function settle(read: () => Promise<State>, options: AgreeOptions =
       [since, reads] = [null, 0]
       last = `a read failed: ${String(err)}`
     }
-    if (Date.now() - began > within + hold) throw new Error(last)
+    // With no reason to name, every read that finished agreed but too few fitted in the time
+    if (Date.now() - began > within + hold) throw new Error(last || `the reads were too slow: ${finished} finished, the slowest in ${slowest} ms`)
     // The read's interval
     await new Promise(resolve => setTimeout(resolve, 50))
   }

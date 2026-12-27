@@ -50,7 +50,6 @@ export const MAX_CALL_TOPICS = 64
 // window alone, that main counts its delays anew until the page says again what is drawn
 export const coreTopic = frozen({ status: 'core.status', security: 'core.security', quitting: 'core.quitting', window: 'core.window', showing: 'core.showing' } as const)
 export const coreTopics = frozen(Object.values(coreTopic))
-export type CoreTopic = typeof coreTopics[number]
 
 // A topic a subscriber names: one the core sends or a plugin's <id>.<name>. The core's other namespaces carry no
 // topic. events.dropped and events.ended reach every subscriber unasked
@@ -78,8 +77,8 @@ export const MAX_REFUSAL_COUNT = 1_000_000
 export const MAX_FIELDS_ASKED = 64
 // live: args.call names a live call delivered to the caller on the same way in, which the part serving the action gets
 // a view of. press: from the trusted window it approves a change, always for the Confirm and for a request or a folder
-// pick only while one can apply with no Confirm. Then it counts for nothing inside the window's input delay and needs a
-// press of the human's that main heard in that window just before. joins: like calls in one second are one audit record
+// pick only while one can apply with no Confirm. Then it needs a press of the human's that
+// main heard in that window just before and that went down past its input delay. joins: like calls in one second are one audit record
 // with their count, though the namespace keeps each call's own
 export type CoreAction = {
   readonly from: CoreFrom, readonly args: z.ZodType, readonly live?: true, readonly press?: 'always' | 'while-unasked', readonly joins?: true
@@ -119,7 +118,6 @@ const target = z.strictObject({ plugin: pluginId })
 const frameName = localName.refine(name => name !== 'worker' && name !== 'host' && name !== 'page', 'the name of another half')
 // A frame's single-use URL as main minted it: the host of its plugin's frames, a token of 32 hex digits, then a path in the
 // plugin
-export const FRAME_TOKEN = /^[0-9a-f]{32}$/
 const frameUrl = z.string().max(MAX_SCOPE_LENGTH).regex(/^hetu:\/\/([a-z0-9-]+\.views)\/[0-9a-f]{32}\/[a-z0-9/._-]*$/)
   .refine(url => frameOwner(url.slice('hetu://'.length, url.indexOf('/', 'hetu://'.length))) !== null, 'no plugin\'s frames')
 // The theme's variables as the editor page sets them. hetu's own names, and values with no character that could end a
@@ -175,8 +173,9 @@ const coreTable = {
   'log.verify': { from: 'windows', args: nothing },
   'security.request': { from: 'windows', args: z.strictObject({ change }), press: 'while-unasked' },
   // requestId is the request a needs-confirm refusal or a request named. typed is what the human typed to prove
-  // attention, which the core checks where the change asks for it
-  'security.confirm': { from: 'trusted', args: z.strictObject({ requestId: token, typed: z.string().max(MAX_ID_LENGTH).optional() }), press: 'always' },
+  // attention, which the core checks where the change asks for it. draw is the page's number of the drawing its Confirm
+  // stood in, as app.drawn named it
+  'security.confirm': { from: 'trusted', args: z.strictObject({ requestId: token, draw: z.int().positive(), typed: z.string().max(MAX_ID_LENGTH).optional() }), press: 'always' },
   'security.cancel': { from: 'trusted', args: z.strictObject({ requestId: token }) },
   // Opens the trusted window, at the named request or else at the plugin list, and focuses one already open. Only a
   // human's click on a core control sends it, a notice's included
