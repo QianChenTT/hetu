@@ -10,7 +10,7 @@ import { editorPage, launch, logged, temp, until, builtWorker, pluginWorker } fr
 // with a body reporting what it did last, and the holder answers with the next command the test queued. Nothing calls
 // into the door, whose record provides no action
 
-const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
+export const sdk = path.join(import.meta.dirname, '..', '..', 'sdk', 'index.ts').split(path.sep).join('/')
 
 // The folder plugin holding door.handle that drives the fake door
 export const HOLDER = 'holder'
