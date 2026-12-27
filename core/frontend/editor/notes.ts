@@ -386,7 +386,7 @@ export class Notes extends DraftSpace {
   restore(instance: string): void {
     const taken = this.takeOffer(instance)
     if (taken === null) return
-    const { note, draft } = taken
+    const { note, draft, reloads } = taken
     const { text, edits, base } = draft
     const over = note.dirty && this.editors.text(instance) !== text ? this.textOf(note) : null
     if (note.version === '') note.version = base
@@ -400,8 +400,8 @@ export class Notes extends DraftSpace {
       const from = note.draftFrom
       // Again, as a write under way at the Restore may have ended since
       note.stored = draft
-      // The draft restored from its own key is the text in its tab now, unless another tab's text can be there
-      if (from === note.key) note.apart = note.gone || this.ofAnother(note, draft)
+      // The draft restored from its own key is the tab's text now, unless another tab's or one a Reload kept can be there
+      if (from === note.key && note.reloads === reloads) note.apart = note.gone || this.ofAnother(note, draft)
       note.draft = note.draftFrom = null
       if (over !== null) await this.offerOver(note, { ...over, path: note.path })
       if (!await this.write(note)) return
@@ -423,14 +423,14 @@ export class Notes extends DraftSpace {
   }
 
   // The draft offered on the tab, offered there no more, nor is another until the answer's step ran (answering)
-  private takeOffer(instance: string): { note: OpenNote, draft: Draft } | null {
+  private takeOffer(instance: string): { note: OpenNote, draft: Draft, reloads: number } | null {
     const note = this.opened.get(instance)
     if (note?.draft == null) return null
     const { draft } = note
     note.draft = null
     note.loose = false
     note.answers.push(draft)
-    return { note, draft }
+    return { note, draft, reloads: note.reloads }
   }
 
   // The text a Restore took the place of, kept aside and offered. When it can't be, it is offered all the same, said to
