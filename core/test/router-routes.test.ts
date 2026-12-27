@@ -59,7 +59,7 @@ describe('the namespace table', () => {
   it('hands each core action to the part the table names, as that part was handed in under its name', async () => {
     const seen: string[] = []
     const part = (name: string) => async (call: Call) => { seen.push(`${name} ${call.action}`); return null }
-    const { router } = harness({ armed: () => true })
+    const { router } = harness()
     router.serve('plugins-manager', part('plugins-manager'))
     router.serve('runtime', part('runtime'))
     const way = windowWay(router, { 'editor-1': editor, trusted })
@@ -86,10 +86,10 @@ describe('the namespace table', () => {
   // the floor, before flood control charges it
   it('refuses the trusted window inside its input delay at the floor for every core action the contract marks with a press, and no other', async () => {
     const seen: string[] = []
-    const { router } = harness({ core: async call => { seen.push(call.action); return null }, armed: () => false })
+    const { router } = harness({ core: async call => { seen.push(call.action); return null }, takePress: () => null })
     const way = windowWay(router, { trusted })
     for (const [action, spec] of Object.entries(coreActions)) {
-      const args = action === 'security.confirm' ? { requestId: 'req-1' } : undefined
+      const args = action === 'security.confirm' ? { requestId: 'req-1', draw: 1 } : undefined
       if (spec.from === 'door' || spec.from === 'pair' || !spec.args.safeParse(args).success) continue
       const reply = await way.ask('trusted', action, args)
       if (spec.press === undefined) expect([action, code(reply)]).not.toEqual([action, 'throttled'])

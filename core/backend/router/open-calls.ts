@@ -1,8 +1,9 @@
 import { cancel as cancelSchema, VERSION, type Refusal, type RefusalCode } from '../../api/envelope.ts'
 import { MAX_TIMER_MS } from '../../api/limits.ts'
 import { frozen, measurePlain } from '../../api/plain.ts'
-import type { Call, LiveCall } from '../../api/policy-jobs.ts'
+import type { LiveCall } from '../../api/policy-jobs.ts'
 import type { Charged, Held } from '../flood-control/header.ts'
+import type { Press, ServedCall } from './header.ts'
 import { no, pairOf, refusalIn, type Context, type Send, type Way, type Root, type Pending, type Writable, type Kind, type No, type Outcome, type About, type Shaped } from './context.ts'
 
 // 4 ceiling and the life of an open call: its deadline, cancel, stop and finish, the one exit of every call, where
@@ -159,13 +160,14 @@ function refusalOf(action: string, refused: No): Refusal {
 }
 
 // Frozen but for the signal, which freezing would keep from aborting
-export function callOf(pending: Pending, args: unknown, live?: LiveCall): Call {
+export function callOf(pending: Pending, args: unknown, live?: LiveCall, press?: Press): ServedCall {
   return Object.freeze({
     ...frozen({
       callId: pending.callId, caller: pending.caller, root: pending.root.caller,
       ...(pending.onBehalf !== undefined ? { onBehalf: pending.onBehalf } : {}),
       ...(pending.parent !== null ? { parent: pending.parent.callId } : {}),
       action: pending.action, args, deadline: pending.deadline, ...(live !== undefined ? { live } : {}),
+      ...(press !== undefined ? { press } : {}),
     }),
     signal: pending.ended.signal,
   })
