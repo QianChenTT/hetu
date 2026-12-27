@@ -2379,6 +2379,9 @@ describe('the notes holding drafts at a start', () => {
   it('are capped so every key of their paths fits a space beside the other keys of the window, the ones listed last kept', async () => {
     const { notes, core, space } = started()
     space.set(LIST, Array.from({ length: 2000 }, (_, n) => `${n}.md`))
+    // The page's clock a second on at each look, so no path's turn waits for room in the window's rate
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000))
     await notes.openDrafts(() => {})
     const asked = new Set(core.calls('storage.get').map(call => (call.args as { key: string }).key))
     expect(asked.has(keyOf('1999.md'))).toBe(true)
