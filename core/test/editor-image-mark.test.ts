@@ -1,7 +1,8 @@
 import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorState, Text } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { type Mark, mark, parseBridgeCall } from '../api/editor.ts'
+import { type Mark, mark } from '../api/editor.ts'
+import { parseDrawerCall } from '../api/ui.ts'
 import { pluginMarks, setMarks } from '../frontend/editor/editor.ts'
 import { imagesOf } from '../frontend/editor/image.ts'
 import { markdownSupport, noteParser } from '../frontend/editor/markdown.ts'
@@ -35,8 +36,8 @@ describe("an image mark's shape", () => {
 
   it('comes in a decorate call the drawer reads, and one with a path refuses the call', () => {
     const call = (one: object) => JSON.stringify({ v: 1, kind: 'call', id: 1, verb: 'editor.decorate', args: { instance: 'n1', version: 0, set: 's', marks: [one] } })
-    expect(parseBridgeCall(call(image(0, 6)))).toMatchObject({ args: { marks: [{ kind: 'image', from: 0, to: 6 }] } })
-    expect(parseBridgeCall(call({ ...image(0, 6), path: 'x.png' }))).toBe(null)
+    expect(parseDrawerCall(call(image(0, 6)))).toMatchObject({ args: { marks: [{ kind: 'image', from: 0, to: 6 }] } })
+    expect(parseDrawerCall(call({ ...image(0, 6), path: 'x.png' }))).toBe(null)
   })
 })
 

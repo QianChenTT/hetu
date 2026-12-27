@@ -240,7 +240,6 @@ export type UiNode = Common & (
   | { kind: 'editor', instance: string }
   | { kind: 'title', of: string }
 )
-export type NodeKind = UiNode['kind']
 
 // The kinds and properties only the layout may place
 export const layoutKinds: ReadonlySet<string> = new Set(['slot', 'editor', 'title'])
@@ -532,7 +531,8 @@ const drawerCall = z.discriminatedUnion('verb', [...bridgeCall.options, ...uiCal
 export type DrawerCall = z.infer<typeof drawerCall>
 const checked = plain(drawerCall, defaultLimits.argumentBytes)
 
-// A message from a plugin's port as the drawer reads it: an editor bridge call or a ui call, null for anything else
+// A message from a plugin's port as the drawer reads it: an editor bridge call or a ui call, null for anything else. The
+// relay has already held the text to the plugin's cap
 export function parseDrawerCall(text: string): DrawerCall | null {
   let value: unknown
   try {
@@ -587,14 +587,3 @@ export type UiEvent = { v: typeof VERSION, kind: 'event' } & (
   | { topic: 'view.resized', instance: string, node: string, sizes: number[] }
 )
 export type UiTopic = UiEvent['topic']
-
-// What each ui verb answers with
-export type UiResults = {
-  'view.open': { instance: string }
-  'view.close': null
-  'view.title': null
-  'view.draw': null
-  'view.post': null
-  'view.bind': null
-  'editor.open': null
-}
