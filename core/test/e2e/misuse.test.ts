@@ -724,6 +724,7 @@ describe('a view frame', () => {
   // The text with the keys at the places main dropped them taken out
   const minusDropped = (text: string, dropped: number[]) => [...text].filter((_key, at) => !dropped.includes(at)).join('')
   const focusIsInNote = (editor: Page) => editor.evaluate(() => document.activeElement?.closest('.cm-content') !== null)
+  const focusOnTitle = (editor: Page) => editor.evaluate(() => document.activeElement?.id === 'title')
   // Ends once the page runs what is asked of it, so a hold of its thread is over and what waited behind it is on its way
   const pageFree = (editor: Page) => editor.evaluate(() => {})
   // Ends once the at-th frame's word that it tried to take focus is in, at the latest at a core answer. The word goes
@@ -1070,7 +1071,9 @@ describe('a view frame', () => {
     await tick(300)
     expect((await said(1)).filter(data => data.key !== undefined)).toEqual([])
     expect(dropped.length).toBeGreaterThan(0)
-    await until(() => focusIsInNote(editor))
+    // With no key heard in kanban's frame before the take, its press is the last thing the human did and focus rests on the
+    // title (EP-23.58). A key heard there first ends that, and focus goes to the note
+    await until(() => gap === 0 ? focusOnTitle(editor) : focusIsInNote(editor))
     await until(() => logged(dataDir, 'frame.focus-taken', { plugin: 'board' }))
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' })).toBe(false)
   })
@@ -1119,7 +1122,7 @@ describe('a view frame', () => {
 
   // The page hears nothing when focus moves from one frame to another, so only main stands between the frame and an
   // IME's text until the page looks again
-  it('gets none of an IME composition started by a key main drops when it takes focus from another frame the human pressed in later, which commits in the note', async () => {
+  it('gets none of an IME composition started by a key main drops when it takes focus from another frame the human pressed in later, which is lost on the title (EP-23.58)', async () => {
     const { app, editor, workers, said } = await framed(['kanban', 'board'])
     await open(editor, 'a.md')
     await pressInFrame(editor, said, 'board', 1)
@@ -1129,13 +1132,14 @@ describe('a view frame', () => {
     await countPullBacks(editor)
     await tell(workers[1]!, { field: 0 })
     expect(await composeThroughMain(app, 'board.views')).toEqual({ dropped: true, left: true })
-    await until(async () => (await shown(editor).innerText()) === '你好')
-    // A late composition or key reaching the second frame would show within this time, so 300 ms is given before its composed text and keys are read as none
+    await until(() => focusOnTitle(editor))
+    // A late composition or key reaching the second frame or the note would show within this time, so 300 ms is given before its composed text and keys are read as none
     await tick(300)
     expect((await said(1)).some(data => data.tried === true)).toBe(true)
     expect((await said(1)).filter(data => data.composed !== undefined || data.key !== undefined)).toEqual([])
     expect(await editor.evaluate('window.pulled')).toBeGreaterThan(0)
-    expect(await focusIsInNote(editor)).toBe(true)
+    expect(await focusOnTitle(editor)).toBe(true)
+    expect(await noteLines(editor)).toEqual([''])
   })
 
   // Keys Playwright sends never pass the window's before-input-event, so main's own handler is handed the key as the
@@ -1752,8 +1756,6 @@ describe('a view frame', () => {
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'kanban' })).toBe(true)
     expect(await logged(dataDir, 'frame.focus-taken', { plugin: 'board' })).toBe(false)
   })
-
-  const focusOnTitle = (editor: Page) => editor.evaluate(() => document.activeElement?.id === 'title')
 
   // The human pressed in kanban's frame, in the note and then in board's, so kanban's can take focus by itself for what
   // is left of the 5 s its press lasts

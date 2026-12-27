@@ -828,12 +828,12 @@ describe('a frame holding focus with no press seen', () => {
     made.move(made.element)
     made.press(made.second)
     made.answer()
-    expect(made.thefts).toEqual(['note'])
+    expect(made.thefts).toEqual(['title'])
     vi.advanceTimersByTime(10)
     made.move(made.second)
     vi.advanceTimersByTime(1000)
     expect(made.at()).toBe('second')
-    expect(made.thefts).toEqual(['note'])
+    expect(made.thefts).toEqual(['title'])
   })
 
   it('has main asked again for another frame that took focus since, whose press comes after the answer', async () => {
@@ -895,8 +895,10 @@ describe('a frame holding focus with no press seen', () => {
     made.answer()
     expect(made.asked).toEqual([1, 2])
     made.answer()
-    expect(made.thefts).toEqual(['note'])
-    expect(made.at()).toBe('note')
+    // With the press the last thing the human did, focus rests on the title and the note gets no key meant for that frame
+    const end = heard === 'a press in the first' ? 'title' : 'note'
+    expect(made.thefts).toEqual([end])
+    expect(made.at()).toBe(end)
   })
 
   it('is not asked for as the human presses in another frame, whose press the page hears before focus leaves this one', async () => {
@@ -1274,12 +1276,12 @@ describe('focus that comes too late for the press in its frame', () => {
     expect(made.thefts).toEqual(['note'])
   })
 
-  it('is no late one in a frame beside the one pressed', async () => {
+  it('rests on the title in a frame beside the one pressed, whose press brought it no focus', async () => {
     const made = await pressedLong()
     made.frames.place('board', 'w1', 'board', null)
     await vi.advanceTimersByTimeAsync(0)
     lands({ ...made, element: made.second })
-    expect(made.thefts).toEqual(['note'])
+    expect(made.thefts).toEqual(['title'])
   })
 
   it('is no late one once the press brought focus in, which the frame gave up and took again', async () => {
