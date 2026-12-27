@@ -147,6 +147,7 @@ export class Moves {
   // ---- a divider, which one pointer holds at a time
 
   divideFrom(divider: Divider): void {
+    this.putDown()
     this.divide = new Divide(this.grid.stand(), this.grid.shown().fitted, divider)
     this.slide.stop()
     this.grid.redraw()
@@ -175,6 +176,11 @@ export class Moves {
     else this.grid.redraw()
   }
 
+  // What a key picked up is put down as a divider is taken, so one thing is in hand at a time
+  private putDown(): void {
+    if (this.carry !== null) this.callOff()
+  }
+
   // A drag that ended in no let go: everything goes back to where it began, which the line says. False with none
   callOff(): boolean {
     const { carry } = this
@@ -192,6 +198,7 @@ export class Moves {
   // An arrow key on a divider. Presses on one after another are one step, and none once they end where they began
   divideStep(divider: Divider, by: number): void {
     if (this.divide !== null) return
+    this.putDown()
     this.slide.stop()
     const stand = this.grid.stand()
     const arrangement = stepAct(stand, divider, by)
@@ -217,6 +224,7 @@ export class Moves {
   // Enter on a divider: the window it belongs to folds, or opens when it is folded
   fold(divider: Divider): void {
     if (this.divide !== null) return
+    this.putDown()
     const view = besideDivider(divider, this.grid.shown().fitted)
     if (view === null) return this.say('The note stays open')
     const stand = this.grid.stand()
