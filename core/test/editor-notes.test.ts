@@ -355,6 +355,88 @@ describe('saving', () => {
     return { ...window, instance, type, up: () => store.snapshot().notices.get(instance) }
   }
 
+  // An outside change told over unsaved text, with or without a composition held, then no more room for drafts
+  describe.each([[false], [true]])('an outside change told, clean %s', clean => {
+    async function toldOutside() {
+      const window = started()
+      const { notes, views, core, store, saveOutside } = window
+      const instance = await notes.open('a.md')
+      const type = async (text: string) => {
+        views.type(instance, text)
+        notes.changed(instance)
+        await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+      }
+      const set = core.answers['storage.set']!
+      const full = () => { core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } }) }
+      const room = () => { core.answers['storage.set'] = set }
+      if (clean) views.composing.add(instance)
+      else await type('mine')
+      saveOutside('a.md', 'theirs')
+      core.event('luoshu.outside', 'a.md')
+      await flush()
+      const up = () => store.snapshot().notices.get(instance)
+      if (clean) await vi.advanceTimersByTimeAsync(HELD_MS)
+      const said = { kind: 'outside', instance, path: 'a.md', ...clean ? { clean: true } : {} }
+      expect(up()).toEqual(said)
+      return { ...window, instance, type, full, room, up, said }
+    }
+
+    it('keeps Reload and Keep mine once a draft is refused and says the text isn\'t kept until one is', async () => {
+      const { type, full, room, up, said, files } = await toldOutside()
+      await type('mine too')
+      full()
+      await type('mine three')
+      expect(up()).toEqual({ ...said, unkept: true })
+      expect(noteBar(up()!).actions).toEqual(['reload', 'keep-mine'])
+      expect(noteBar(up()!).text).toMatch(/\. Your text couldn't be kept as a draft$/)
+      await type('mine four')
+      expect(up()).toEqual({ ...said, unkept: true })
+      room()
+      await type('mine five')
+      expect(up()).toEqual(said)
+      expect(files.get('a.md')?.text).toBe('theirs')
+    })
+
+    it('takes the human\'s text over the outside one with Keep mine after a refused draft', async () => {
+      const { type, full, notes, instance, store, files } = await toldOutside()
+      full()
+      await type('mine three')
+      notes.keepMine(instance)
+      store.dropNotice(instance)
+      expect(await notes.save(instance)).toBe('saved')
+      expect(files.get('a.md')?.text).toBe('mine three')
+    })
+
+    it('tells a refused draft on its own once the notice was answered', async () => {
+      const { type, full, notes, instance, store, up } = await toldOutside()
+      notes.keepMine(instance)
+      store.dropNotice(instance)
+      full()
+      await type('mine three')
+      expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
+    })
+
+    it('keeps the text in the tab when Reload is pressed and no draft of it can be kept', async () => {
+      const { type, full, notes, instance, store, views, up } = await toldOutside()
+      full()
+      await type('mine three')
+      store.dropNotice(instance)
+      await notes.reload(instance)
+      expect(views.texts.get(instance)).toBe('mine three')
+      expect(up()).toMatchObject({ kind: 'refused' })
+    })
+  })
+
+  it('says the text isn\'t kept as it tells an outside change after the refused draft', async () => {
+    const { core, saveOutside, instance, type, up } = await refusedThenFull()
+    type('mine and more')
+    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    saveOutside('a.md', 'theirs last')
+    core.event('luoshu.outside', 'a.md')
+    await flush()
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md', unkept: true })
+  })
+
   it('tells a draft refused while a later save was on its way once that save landed', async () => {
     const { notes, core, files, space, instance, type, up } = await refusedThenFull()
     // Back at the tab's version, so the next save lands
@@ -397,10 +479,10 @@ describe('saving', () => {
     saveOutside('a.md', 'theirs last')
     core.event('luoshu.outside', 'a.md')
     await flush()
-    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md', unkept: true })
     gate.resolve()
     expect(await saved).toBe('saved')
-    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md' })
+    expect(up()).toEqual({ kind: 'outside', instance, path: 'a.md', unkept: true })
     expect(files.get('a.md')?.text).toBe('theirs last')
   })
 
@@ -426,16 +508,16 @@ describe('saving', () => {
     expect(up()).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
   })
 
-  it.each([
-    ['dismissed', (window: ReturnType<typeof started>, instance: string) => {
+  it.each<[string, (window: ReturnType<typeof started>, instance: string) => void, object]>([
+    ['on its own once the notice of a refused save was dismissed', (window, instance) => {
       window.store.dropNotice(instance)
       window.notes.offerAgain(instance)
-    }],
-    ['followed by an outside change', (window: ReturnType<typeof started>) => {
+    }, { kind: 'refused', code: 'failed', reason: 'quota' }],
+    ['in the outside change\'s notice once that followed a refused save\'s', window => {
       window.saveOutside('a.md', 'theirs again')
       window.core.event('luoshu.outside', 'a.md')
-    }],
-  ])('tells a refused draft on its own once the notice of a refused save was %s', async (_, end) => {
+    }, { kind: 'outside', unkept: true }],
+  ])('tells a refused draft %s', async (_, end, said) => {
     const window = started()
     const { notes, views, core, store, saveOutside } = window
     const instance = await notes.open('a.md')
@@ -449,7 +531,7 @@ describe('saving', () => {
     views.type(instance, 'mine too')
     notes.changed(instance)
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
-    expect(store.snapshot().notices.get(instance)).toEqual({ kind: 'refused', instance, path: 'a.md', code: 'failed', reason: 'quota' })
+    expect(store.snapshot().notices.get(instance)).toEqual({ instance, path: 'a.md', ...said })
   })
 
   it('deletes the draft once a save lands', async () => {
@@ -3991,8 +4073,8 @@ describe('a draft offer that comes while a change from outside is not answered',
     })
     type('mine')
     await outside()
-    core.answers['storage.set'] = () => ({ ok: false, refusal: { code: 'failed', reason: 'quota' } })
-    await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
+    core.answers['luoshu.write'] = () => ({ ok: false, refusal: { code: 'failed' } })
+    expect(await notes.save(instance)).toBe('refused')
     expect(up()).toMatchObject({ kind: 'refused' })
     store.dropNotice(instance)
     notes.offerAgain(instance)
