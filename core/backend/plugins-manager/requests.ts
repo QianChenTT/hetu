@@ -115,6 +115,9 @@ export class Requests {
   private readonly host: RequestHost
   // The id of the request first in line, which the trusted window draws
   private firstId: string | null = null
+  // The request whose confirmed change is being applied, one at a time in the change queue. It may still leave the list
+  // meanwhile, as hetu stops, with no record of that: security.applied or security.failed says how it ended
+  private applying: Held | null = null
 
   constructor(host: RequestHost) {
     this.host = host
@@ -239,9 +242,13 @@ export class Requests {
     const now = this.host.clock()
     for (const one of [...this.held.values()]) {
       if (one.until === null || now < one.until) continue
-      this.drop(one.id)
-      void this.host.record('security.lapsed', { ...fieldsOf(one.change, one.key), window: one.window })
+      this.dropUnanswered(one, 'security.lapsed')
     }
+  }
+
+  private dropUnanswered(one: Held, event: 'security.lapsed' | 'security.withdrawn'): void {
+    this.drop(one.id)
+    if (one !== this.applying) void this.host.record(event, { ...fieldsOf(one.change, one.key), window: one.window })
   }
 
   private drop(id: string): void {
@@ -272,9 +279,15 @@ export class Requests {
       // Looked up again once the record landed: a request withdrawn or lapsed while it landed applies nothing
       const still = () => {
         this.lapse()
-        return this.held.get(id) === one
+        if (this.held.get(id) !== one) return false
+        this.applying = one
+        return true
       }
-      await this.landThenApply(one.change, { ...fields, by: 'confirm' }, still)
+      try {
+        await this.landThenApply(one.change, { ...fields, by: 'confirm' }, still)
+      } finally {
+        this.applying = null
+      }
       this.drop(id)
     })
   }
@@ -323,8 +336,7 @@ export class Requests {
   withdraw(match: (change: Change) => boolean): void {
     for (const one of [...this.held.values()]) {
       if (!match(one.change)) continue
-      this.drop(one.id)
-      void this.host.record('security.withdrawn', { ...fieldsOf(one.change, one.key), window: one.window })
+      this.dropUnanswered(one, 'security.withdrawn')
     }
   }
 
