@@ -19,6 +19,9 @@ import type { Classed } from './classes.ts'
 import { type UpdateOutcome, type Known, isOne, isModule, refused, placeOf, toggled } from './base.ts'
 import { bare } from '../lib/bare.ts'
 
+// A plugin an install wrote: the bytes, its new entry and the one it replaced
+type Written = { id: string, read: Read, entry: Plugin, before: Plugin | undefined }
+
 // The changes: the queue of held requests, applying a change the human confirmed or that narrows and the staged
 // updates, each written through the state store
 export abstract class PluginsChanges extends PluginsInventory {
@@ -487,8 +490,9 @@ export abstract class PluginsChanges extends PluginsInventory {
   // changed in the staging since answer stale. Each is classed as the Confirm showed it before anything is written.
   // Every one is written beside the plugin folder first, so a write that fails there changes nothing. Then each goes
   // into the plugin folder with its entry written last. One write then allows every build. A failure between leaves
-  // entries whose builds nothing allows, refused unsigned, so none of them runs. A plugin replaced stops and starts on
-  // its new bytes as an update does and a new one is known from the bytes written. The staging goes either way
+  // entries whose builds nothing allows, refused unsigned, so none of them runs. A plugin replaced stops before that
+  // write, which hands the gate the new grants, and starts on its new bytes as an update does. A new one is known from
+  // the bytes written. The staging goes either way
   protected async install(change: Extract<Change, { kind: 'plugin.install' }>, confirm: boolean): Promise<void> {
     try {
       await this.installNow(change, confirm)
@@ -527,17 +531,23 @@ export abstract class PluginsChanges extends PluginsInventory {
       throw err
     }
     const builds: { old: string | null, next: string }[] = []
-    for (const [i, { id, read, classed }] of taken.entries()) {
-      const before = this.installedEntry(id)
-      await swapIn(this.dataDir, id, dirs[i]).catch(async (err: unknown) => {
-        // A copy not yet swapped in that can't be cleared stays in staging, which nothing reads, the swap's error goes up
-        for (const dir of dirs.slice(i)) await clear(dir).catch(() => {})
-        throw err
-      })
-      const entry = classed.own!.entry!
-      await this.writeClassed(id, classed, true)
-      builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
-      this.landed(id, read, entry, before)
+    const written: Written[] = []
+    try {
+      for (const [i, { id, read, classed }] of taken.entries()) {
+        const before = this.installedEntry(id)
+        await swapIn(this.dataDir, id, dirs[i]).catch(async (err: unknown) => {
+          // A copy not yet swapped in that can't be cleared stays in staging, which nothing reads, the swap's error goes up
+          for (const dir of dirs.slice(i)) await clear(dir).catch(() => {})
+          throw err
+        })
+        const entry = classed.own!.entry!
+        await this.writeClassed(id, classed, true)
+        builds.push({ old: before?.contentHash ?? null, next: entry.contentHash })
+        written.push({ id, read, entry, before })
+      }
+    } finally {
+      // Those written before a write that failed too, so each is judged by the entry on disk
+      await this.takeOver(written)
     }
     const named = new Set(Object.values(this.state.plugins).map(entry => entry.contentHash))
     const gone = new Set(builds.flatMap(({ old }) => (old === null || named.has(old) ? [] : [old])))
@@ -551,21 +561,34 @@ export abstract class PluginsChanges extends PluginsInventory {
     this.replan()
   }
 
-  // A plugin the install wrote, known from the bytes written: a new one as a scan finds it, one that runs held stopped
-  // so it stops and starts again on the new bytes, its cache cleared when the version moved
-  protected landed(id: string, read: Read, entry: Plugin, before: Plugin | undefined): void {
-    const k = this.known.get(id)
-    if (k === undefined || k.from !== 'folder' || k.live === null) {
-      this.know(id, 'folder', folders.plugins(this.dataDir, id), read, entry)
-      this.checked(id, 'folder', read, entry.contentHash, false)
-    } else {
-      k.held = { kind: 'held', state: 'stopped', reason: 'update' }
-      k.entry = entry
-      k.read = read
-    }
-    if (before !== undefined && before.version !== entry.version) {
+  // The plugins the install wrote take over from what ran under their ids. Each one known is held stopped and keeps the
+  // entry it runs on until none of them runs, so a call made in a stop grace is judged by the plugin's own grants. A
+  // restart the human asks for during the wait can start old bytes again, so what runs is read after each wait, and the
+  // entries move in the step that finds none running. All stay held until the gate has the new grants. The cache of one
+  // whose version moved is cleared
+  protected async takeOver(written: readonly Written[]): Promise<void> {
+    const replaced = written.flatMap(({ id }) => this.known.get(id) ?? [])
+    const running = new Set(replaced.filter(k => k.live !== null))
+    do {
+      for (const k of replaced) k.held = { kind: 'held', state: 'stopped', reason: 'update' }
+      if (replaced.length > 0) this.replan()
+      await this.pumped()
+      for (const k of replaced) if (k.live !== null) running.add(k)
+    } while (replaced.some(k => k.live !== null))
+    for (const { id, read, entry, before } of written) {
+      const k = this.known.get(id)
+      if (k !== undefined && running.has(k)) {
+        k.entry = entry
+        k.read = read
+      } else {
+        this.know(id, 'folder', folders.plugins(this.dataDir, id), read, entry)
+        this.checked(id, 'folder', read, entry.contentHash, false)
+      }
+      const now = this.known.get(id)!
+      now.held = { kind: 'held', state: 'stopped', reason: 'update' }
+      if (before === undefined || before.version === entry.version) continue
       void this.clearSpace('cache', id).catch(() => this.note('fault', { plugin: id, step: 'cache' }))
-      this.known.get(id)!.previousVersion = before.version
+      now.previousVersion = before.version
     }
   }
 
