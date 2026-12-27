@@ -397,6 +397,68 @@ describe('a line selected with Shift and an arrow past a hidden line', () => {
   })
 })
 
+// EP-19.75: the hidden line in the middle went with the text dragged, so half of the block's fences stayed behind
+describe('text dragged with the mouse over a hidden line of a block selected in part', () => {
+  const code = 'text\n```js\ncode\n```\nends'
+  const left = 'te\n```js\nde\n```\nends'
+  const placeOf = (editor: Page, pos: number) => editor.evaluate(pos => {
+    const { view } = (document.querySelector('.editor:not([hidden]) .cm-content') as unknown as { cmTile: { root: { view: { coordsAtPos(pos: number): { left: number, top: number, bottom: number } } } } }).cmTile.root
+    const { left, top, bottom } = view.coordsAtPos(pos)
+    return { x: left + 1, y: (top + bottom) / 2 }
+  }, pos)
+  // The drag begun on the selected text, with the button still down
+  async function begun() {
+    const { editor, folder, plugin } = await started(code, { marks: read })
+    const marks = await plugin('marks')
+    expect(await marks.marks(pluginShaped(code))).toBe(null)
+    await caretAt(editor, 2, 13)
+    const { x, y } = await placeOf(editor, 3)
+    await editor.mouse.move(x, y)
+    await editor.mouse.down()
+    // The Mac takes a press on selected text for a drag only once it was held
+    await editor.waitForTimeout(400)
+    const drags = editor.evaluate(() => new Promise<string>(resolve => {
+      document.addEventListener('dragstart', event => resolve(event.dataTransfer!.getData('text/plain')), { once: true })
+    }))
+    await editor.mouse.move(x + 12, y + 4, { steps: 4 })
+    expect(await drags).toBe('xt\nco')
+    return { editor, folder }
+  }
+  const letGo = async (editor: Page, pos: number) => {
+    const { x, y } = await placeOf(editor, pos)
+    await editor.mouse.move(x, y, { steps: 6 })
+    await editor.mouse.up()
+    await settle(editor)
+  }
+
+  it('leaves that line within a note, with what was moved selected, in one step of undo and on disk', async () => {
+    const { editor, folder } = await begun()
+    await letGo(editor, code.length)
+    expect(await state(editor)).toEqual({ doc: `${left}xt\nco`, anchor: left.length, head: left.length + 5 })
+    await editor.keyboard.press('ControlOrMeta+s')
+    await until(async () => await onDisk(folder) === `${left}xt\nco`, 'the note on disk')
+    await editor.keyboard.press('ControlOrMeta+z')
+    await settle(editor)
+    expect(await doc(editor)).toBe(code)
+  })
+
+  // The drawer shows one note at a time, so no drag goes from one note to another
+  it('leaves the note as it was when let go outside it, and a Delete after it leaves that line too', async () => {
+    const { editor } = await begun()
+    const title = (await editor.locator('#title').boundingBox())!
+    const ended = editor.evaluate(() => new Promise<void>(resolve => {
+      document.addEventListener('dragend', () => resolve(), { once: true })
+    }))
+    await editor.mouse.move(title.x + title.width / 2, title.y + title.height / 2, { steps: 6 })
+    await editor.mouse.up()
+    await ended
+    expect(await state(editor)).toEqual({ doc: code, anchor: 2, head: 13 })
+    await editor.keyboard.press('Delete')
+    await settle(editor)
+    expect(await doc(editor)).toBe(left)
+  })
+})
+
 describe('a letter over a line break beside text hidden within its line', () => {
   it("keeps a heading's marker", async () => {
     const text = 'abc\n## Title'
@@ -749,18 +811,22 @@ describe('a move up or down beside lines whose first or last character is hidden
     expect((await heads(TEXT.length - 4, up)).map(lineOf)).toEqual([...all].reverse())
   })
 
-  it('keeps the column on the way there and back', async () => {
-    const editor = await opened(TEXT)
-    for (const [from, there, back] of [[4, 'ArrowDown', 'ArrowUp'], [0, 'ArrowDown', 'ArrowUp'], [TEXT.length - 4, 'ArrowUp', 'ArrowDown']] as const) {
+  // With Shift each press may trim the selection made (EP-19.97), and the first one starts from a caret. A bullet in a quote has
+  // hidden text before it, and a selection may start on either side of it
+  it.each(['', 'Shift+'])('keeps the column on the way there and back: %sthe arrows', async shift => {
+    const text = `${TEXT}\n> - aa one\n> - bb two\nlast line`
+    const count = text.split('\n').length
+    const editor = await opened(text)
+    for (const [from, there, back] of [[4, 'ArrowDown', 'ArrowUp'], [0, 'ArrowDown', 'ArrowUp'], [text.length - 4, 'ArrowUp', 'ArrowDown'], [text.length - 7, 'ArrowUp', 'ArrowDown']] as const) {
       await caretAt(editor, from)
       const heads = [from]
-      for (let i = 1; i < lines.length; i++) {
-        await editor.keyboard.press(there)
+      for (let i = 1; i < count; i++) {
+        await editor.keyboard.press(shift + there)
         await settle(editor)
         heads.push((await state(editor)).head)
       }
       for (const head of heads.slice(0, -1).reverse()) {
-        await editor.keyboard.press(back)
+        await editor.keyboard.press(shift + back)
         await settle(editor)
         expect((await state(editor)).head, `${back} from ${from}`).toBe(head)
       }
@@ -881,5 +947,46 @@ describe.skipIf(process.platform !== 'darwin')('a delete to the end of a row in 
     await editor.keyboard.press(key)
     await settle(editor)
     expect(await doc(editor)).toBe(forward ? TEXT.slice(0, caret) + TEXT.slice(to) : TEXT.slice(0, from) + TEXT.slice(caret))
+  })
+})
+
+// EP-19.45: it went before the marker, so the heading was gone. Only a real page picks the text a click and a letter go to
+describe('the start of the text after a hidden marker in a list item', () => {
+  const opened = async (text: string) => {
+    const { app, editor, plugin } = await started(text, { marks: read })
+    expect(await (await plugin('marks')).marks(pluginShaped(text))).toBe(null)
+    await settle(editor)
+    return { app, editor, line: (words: string) => editor.locator('.editor:not([hidden]) .cm-line', { hasText: words }) }
+  }
+
+  it.each([['a heading', '- ## ', 'Title'], ['a quote on a later line', '- a\n  > ', 'said']])('takes a letter and a composed word after a click there, in %s', async (_what, before, words) => {
+    const { app, editor, line } = await opened(`${before}${words}\n\nend`)
+    const start = await line(words).evaluate((line, words) => {
+      const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+      while (texts.nextNode()) if (texts.currentNode.textContent === words) break
+      const range = document.createRange()
+      range.selectNodeContents(texts.currentNode)
+      const { left, top, height } = range.getBoundingClientRect()
+      return { x: left + 1, y: top + height / 2 }
+    }, words)
+    await editor.mouse.click(start.x, start.y)
+    await settle(editor)
+    await editor.keyboard.type('x')
+    await compose(app, 'ni')
+    await commit(app, '你')
+    await settle(editor)
+    expect(await doc(editor)).toBe(`${before}x你${words}\n\nend`)
+  })
+
+  it("lets Home, and the Mac's Cmd+Left, go on to the start of the row, on a line no taller for it", async () => {
+    const { editor, line } = await opened('- a\n\n  ## Title\n\n## Plain')
+    const height = async (words: string) => (await line(words).boundingBox())!.height
+    expect(await height('Title')).toBe(await height('Plain'))
+    for (const key of ['Home', ...process.platform === 'darwin' ? ['Meta+ArrowLeft'] : []]) {
+      await caretAt(editor, 10)
+      await editor.keyboard.press(key)
+      await settle(editor)
+      expect((await state(editor)).head, key).toBe(5)
+    }
   })
 })

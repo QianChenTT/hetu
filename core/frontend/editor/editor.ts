@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, indentWithTab, insertBlankLine, isolateHistory, redo, undo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, RangeSet, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -13,7 +13,7 @@ import { holdsCaret } from './spans.ts'
 import { type MarkedImage, markedImages, underImage } from './image.ts'
 import { drawImages, imageRules, type ImageUrl, noteMoved, notePathOf } from './image-widget.ts'
 import { lay } from './lay.ts'
-import { lineBelow } from './line-below.ts'
+import { lineKeys } from './line-keys.ts'
 import { drawnPictures } from './picture-deletes.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
@@ -26,7 +26,7 @@ import { covered, showsMarkdown, type Table, tablesOf } from './table.ts'
 import { drawTables, tableRules, tableUnder } from './table-widget.ts'
 import { taskClicks, taskLabels, taskUnder } from './task-box.ts'
 import { unfinishedDraw } from './unfinished-draw.ts'
-import { mapThrough, Versions } from './versions.ts'
+import { firstWhere, mapThrough, Versions } from './versions.ts'
 
 // The drawer's editor slots: a CodeMirror view per open note, each laid over the box of the editor slot the layout
 // placed for it, in the lifted layer, and hidden while no slot holds it. The current one is the store's, marked here on
@@ -134,7 +134,7 @@ export const pluginMarks = StateField.define<Field>({
     let moved = value.owed
     if (tr.docChanged) {
       carryFrontmatter(tr.startState.doc, tr.newDoc, tr.changes)
-      owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes)]))]))
+      owned = new Map([...owned].map(([owner, sets]) => [owner, new Map([...sets].map(([set, marks]) => [set, mapThrough(marks, tr.changes, tr.startState.doc)]))]))
       shown = shown.map(one => ('from' in one ? { from: tr.changes.mapPos(one.from, -1), to: tr.changes.mapPos(one.to, 1) } : one))
       moved = true
     }
@@ -237,18 +237,12 @@ function altClick(view: EditorView, event: MouseEvent): boolean {
 // The plugins whose hidden ranges or widgets a change removes text from, in the text before it. None for a task, a table
 // or an image mark, whose drawing is hetu's and stands for the text it covers
 export function hiddenBy(owned: Owned, changes: ChangeSet): string[] {
-  const owners: string[] = []
-  for (const [owner, sets] of owned) {
-    let hit = false
-    changes.iterChangedRanges((fromA, toA) => {
-      if (hit || toA === fromA) return
-      for (const marks of sets.values()) {
-        if (marks.some(mark => (mark.kind === 'hide' || mark.kind === 'widget') && mark.from < toA && mark.to > fromA)) hit = true
-      }
-    })
-    if (hit) owners.push(owner)
-  }
-  return owners
+  const gone: { from: number, to: number }[] = []
+  changes.iterChangedRanges((from, to) => {
+    if (to > from) gone.push({ from, to })
+  })
+  const loses = (mark: Mark) => (mark.kind === 'hide' || mark.kind === 'widget') && (firstWhere(gone, ({ to }) => to > mark.from)?.from ?? Infinity) < mark.to
+  return [...owned].filter(([, sets]) => [...sets.values()].some(marks => marks.some(loses))).map(([owner]) => owner)
 }
 
 // At a composition's end: told once CodeMirror took its last change, which it reads from the page in a microtask after
@@ -284,11 +278,11 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 }
 
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
-// reaching a plugin's binding, and with Mod+Enter mended by line-below.ts. Tab indents inside the note, and Escape then Tab
-// leaves it for the next part, which CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG
-// 2.1.2)
+// reaching a plugin's binding. Those that change lines, Mod+Enter and Tab among them, are taken by line-keys.ts before these.
+// Tab indents inside the note, and Escape then Tab leaves it for the next part, which CodeMirror holds for 2 seconds after
+// Escape (its documented way out of a Tab trap, WCAG 2.1.2)
 export const editorKeys: readonly KeyBinding[] = [
-  ...defaultKeymap.filter(binding => binding.key !== 'Mod-i').map(binding => (binding.run === insertBlankLine ? { ...binding, run: lineBelow } : binding)), ...historyKeymap, indentWithTab,
+  ...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab,
 ]
 
 // What the Edit menu's items do in a note, each by the function its key calls
@@ -350,7 +344,7 @@ export class EditorViews implements Editors {
           nativeStyle(),
           hiddenRules,
           EditorView.lineWrapping,
-          keymap.of(editorKeys),
+          keymap.of([...lineKeys, ...editorKeys]),
           Prec.lowest(EditorView.domEventHandlers({ keydown: event => this.hooks.key(id, event) })),
           taskClicks(),
           taskLabels(),
@@ -380,7 +374,7 @@ export class EditorViews implements Editors {
             for (const tr of update.transactions) {
               if (!tr.docChanged) continue
               instance.versions.push(tr.changes)
-              this.turns.changed(update.view, tr.changes)
+              this.turns.changed(update.view, tr.changes, tr.startState.doc)
               const by = madeBy(tr)
               const hid = by === 'human' ? hiddenBy(tr.startState.field(pluginMarks).owned, tr.changes) : []
               this.hooks.changed(instance, tr.changes, by, hid)
@@ -409,11 +403,11 @@ export class EditorViews implements Editors {
       // Marks sent before an edit that places the caret are drawn before it and with it, so the caret settles by them. The
       // human's key allows one such edit. Any other has its marks drawn at most once a frame
       apply: (changes, plugin, selection) => {
-        if (selection !== undefined) this.turns.draw(view)
-        const later = selection === undefined && this.turns.leavesDraw(view)
+        if (selection === undefined) this.turns.leaveDraw(view)
+        else this.turns.draw(view)
         view.dispatch({
           changes,
-          annotations: [fromPlugin.of(plugin), isolateHistory.of('full'), ...later ? [drawnLater.of(true)] : []],
+          annotations: [fromPlugin.of(plugin), isolateHistory.of('full'), ...selection === undefined ? [drawnLater.of(true)] : []],
           userEvent: 'input.plugin',
           ...selection === undefined ? {} : { selection, effects: placeCaret.of(selection.head) },
         })

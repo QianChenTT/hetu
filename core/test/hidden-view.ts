@@ -2,6 +2,7 @@ import type { EditorView, KeyBinding } from '@codemirror/view'
 import { GFM, parser } from '@lezer/markdown'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mark } from '../api/editor.ts'
+import { broken, isReadable, swapped } from './line-oracle.ts'
 
 // The drawer's editor on a real view of CodeMirror's beside lines a plugin hides whole (EP-19.18), for tests that run in
 // happy-dom's page. That page has no layout, so a move up or down a line goes to the note's end at once. The e2e tests
@@ -38,7 +39,9 @@ export function pluginShaped(text: string): Mark[] {
   markdown.parse(text).iterate({
     enter(node) {
       const { name, from, to } = node
-      const parent = node.node.parent ?? node
+      let parent = node.node.parent ?? node
+      // A quote's marker on a line of code in it is parsed as the code's, and the plugin sends it as the quote's
+      if (name === 'QuoteMark') while (parent.name !== 'Blockquote' && parent.node.parent !== null) parent = parent.node.parent
       // Text in brackets alone is no link
       if (name === 'Link' && node.node.getChild('URL') === null) return false
       const style = STYLES[name]
@@ -96,8 +99,8 @@ export async function editorOn(platform: Platform) {
     const by: string[] = []
     const views = new EditorViews(host, new EditorStore(() => null), {
       created() {}, changed: (_instance, _changes, who) => void by.push(who), key: () => false, link() {}, viewport() {}, releaseHeld() {},
-    // Marks are drawn as they come, with no frame waited for
-    }, '', platform === 'mac', run => run())
+    // The next frame comes right after each act, so what waits for one is drawn before the act is settled
+    }, '', platform === 'mac', run => queueMicrotask(run))
     views.create('n', text)
     const view = EditorView.findFromDOM(host) as EditorView
     const instance = views.instance('n')!
@@ -237,6 +240,71 @@ export function everyMotion(platform: Platform, some: string[]): void {
       }
       expect(stuck).toEqual([])
       expect(moved).toEqual(expect.arrayContaining(some))
+    })
+  })
+}
+
+// Blocks as notes have them, each line with a text of its own. A number makes one its own, by its length where a letter would
+// change what it is
+const of = (char: string, length: number) => char.repeat(length)
+const BLOCKS: ((n: number) => string)[] = [
+  n => `text ${n}`, n => `text ${n}`, () => '', () => '', n => `**bold ${n}** here`, n => `one **bold ${n}\nto here ${n}** two`,
+  n => `Title ${n}\n${of('=', n + 3)}`, n => `long ${n}\ntitle ${n}\n${of('=', n + 3)}`, n => `## Head ${n}`, n => of('*', n + 3), n => `\n${of('-', n + 3)}`,
+  n => `${of('`', n + 3)}js\ncode ${n}\n${of('`', n + 3)}`, n => `${of('~', n + 3)}\ncode ${n}\nmore ${n}\n${of('~', n + 3)}`,
+  n => `> quote ${n}`, n => `> quote ${n}\n> goes on ${n}`, n => `> ${of('`', n + 3)}\n> code ${n}\n> ${of('`', n + 3)}`, n => `- item ${n}\n- **item** ${n}`,
+]
+
+// Keys with rules of their own: those that delete and those that break the line at the caret
+const OWN = /^(?:.*(?:Backspace|Delete)|(?:Shift-)?Enter|Ctrl-(?:Alt-)?h|Ctrl-[dko])$/
+
+// Every other key of the whole keymap that changes text leaves hidden text with its element, over random notes. keys are the
+// ones there are
+export function everyLineKey(platform: Platform, keys: string[]): void {
+  describe('every key that changes lines', () => {
+    it('moves, takes, copies and parts no hidden text without its element', async () => {
+      const editor = await editorOn(platform)
+      const found: string[] = []
+      for (const name of namesOf(editor.keys, platform)) {
+        for (const [anchor, head] of [[12, 12], [10, 25]]) {
+          const it = await editor.note('one two\n  three four\nfive six', false)
+          await it.range(anchor, head)
+          await it.press(pressOf(name, platform))
+          if (it.text() !== 'one two\n  three four\nfive six' && !OWN.test(name) && !found.includes(name)) found.push(name)
+        }
+      }
+      expect(found.sort()).toEqual([...keys].sort())
+      let seed = 11
+      const random = (below: number) => {
+        seed = (seed * 48271) % 2147483647
+        return seed % below
+      }
+      const wrong: string[] = []
+      let changed = 0
+      for (let run = 0; run < 400; run++) {
+        const text = Array.from({ length: 2 + random(4) }, (_, n) => BLOCKS[random(BLOCKS.length)](n)).join(random(2) === 0 ? '\n' : '\n\n')
+        if (!isReadable(text)) continue
+        const marks = pluginShaped(text)
+        // Some with the line breaks of Windows, which count as one character
+        const breaks = random(4) === 0 ? '\r\n' : '\n'
+        for (const name of found) {
+          const it = await editor.note(text.replaceAll('\n', breaks), false)
+          await it.answer(marks)
+          await it.range(random(text.length + 1), random(3) === 0 ? random(text.length + 1) : it.head())
+          if (random(3) !== 0) await it.put(random(text.length + 1))
+          const { from, to, empty } = it.view.state.selection.main
+          const { doc } = it.view.state
+          await it.press(pressOf(name, platform))
+          if (it.text() === text) continue
+          changed++
+          if (text.includes('\n') && it.saved() !== it.text().replaceAll('\n', breaks)) wrong.push(`${name} mixes the line breaks of ${JSON.stringify(text)}`)
+          const last = doc.lineAt(!empty && doc.lineAt(to).from === to ? to - 1 : to).number - 1
+          const why = name.endsWith('Ctrl-t') ? (swapped(text, marks, it.text()) ? 'hidden text swapped' : null) : broken(text, marks, it.text(), doc.lineAt(from).number - 1, last)
+          if (why !== null) wrong.push(`${name} at ${from}-${to} of ${JSON.stringify(text)} gives ${JSON.stringify(it.text())}, ${why}`)
+        }
+        for (const view of open.splice(0)) view.destroy()
+      }
+      expect(wrong.length, wrong.sort((a, b) => a.length - b.length).slice(0, 12).join('\n')).toBe(0)
+      expect(changed).toBeGreaterThan(1500)
     })
   })
 }

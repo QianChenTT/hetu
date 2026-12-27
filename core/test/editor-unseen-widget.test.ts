@@ -254,8 +254,8 @@ describe('a widget the human sees', () => {
     expect(made.head()).toBe(8)
   })
 
-  it('that is blank among text the human sees stays one character', async () => {
-    const made = await marked([widget(3, 5, ' ')], 'foo--bar')
+  it('that is blank over spaces among text the human sees stays one character', async () => {
+    const made = await marked([widget(3, 5, ' ')], 'foo  bar')
     await made.put(5)
     expect(made.head()).toBe(5)
     await made.press({ key: 'Backspace' })

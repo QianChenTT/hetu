@@ -153,7 +153,7 @@ describe('Backspace at the start of a quoted line that is part of a larger block
 const SPACED: [string, string[]][] = [
   ['a tab', ['> a\n>\t|b', '> a\n>|b', '> a\n\n|b']],
   ['a tab in a nested quote', ['> > a\n> >\t|b', '> > a\n> >|b', '> > a\n\n|b']],
-  ['a tab in a quote in a list', ['- > a\n  >\t|b', '- > a\n  |>b', '- > a\n\n  |b']],
+  ['a tab in a quote in a list', ['- > a\n  >\t|b', '- > a\n  >|b', '- > a\n\n  |b']],
   ['a space and a tab', ['> a\n> \t|b', '> a\n> |b', '> a\n\n|b']],
   ['tabs and a space', ['> a\n>\t \t|b', '> a\n>\t |b', '> a\n>\t|b', '> a\n>|b']],
   ['spaces', ['> a\n>   |b', '> a\n>  |b', '> a\n> |b']],

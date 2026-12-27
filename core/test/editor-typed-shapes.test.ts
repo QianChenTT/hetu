@@ -53,11 +53,7 @@ const keys = (text: string): Step[] => [...text].map(char => (char === '\n' ? EN
 
 describe('a line typed', () => {
   const LINES = ['```', '```js', '``` js', '~~~ js', '***', '## ', '> ', '**', '` `']
-  // Enter puts its line break inside a marker that ends in a space, so the marker's hidden range reaches onto the new
-  // line until the plugin answers and hides it
-  const stretched = (where: string, line: string, act: string) => act.includes('below') && where !== 'as the whole note'
-    && (line === '> ' || (line === '## ' && (where === 'in a list item' || where === 'in a quote')))
-  it.each(places)('reads as with no marks $where, the plugin answering $answers', async ({ where, around: [before, after], answers }) => {
+  it.each(places)('reads as with no marks $where, the plugin answering $answers', async ({ around: [before, after], answers }) => {
     const wrong: string[] = []
     for (const line of LINES) {
       const acts: Record<string, Step[]> = {
@@ -73,23 +69,73 @@ describe('a line typed', () => {
       const start = before.slice(0, before.length - lead.length)
       for (const [act, steps] of Object.entries(acts)) {
         const { seen, plain } = await both(start + after, start.length, [...keys(lead), ...steps], answers)
-        const same = JSON.stringify(seen) === JSON.stringify(plain)
-        const known = answers === 'after each key' && stretched(where, line, act)
-        if (same === known) wrong.push(`${line} ${act}: ${JSON.stringify(seen)}, ${known ? 'known to differ from' : 'not'} ${JSON.stringify(plain)}`)
+        if (JSON.stringify(seen) !== JSON.stringify(plain)) wrong.push(`${line} ${act}: ${JSON.stringify(seen)}, not ${JSON.stringify(plain)}`)
       }
     }
     expect(wrong).toEqual([])
   })
 
-  // The next key joins what a closing marker hides, by the rule on where a caret rests, or a bullet or a number shows
-  // beside the fence, so its line is not hidden whole
+  // The next key joins what a closing marker hides, by the rule on where a caret rests
   it('reads otherwise only as these lines do', async () => {
     const other: string[] = []
     for (const line of [...LINES, '**new** x', '*new* x', '`new` x', '## a', '## a ##', '==a b==z', '- a', '- ```\nco', '1. ```js\nco', '> ```\nco', '> a\nb', '[a](u)']) {
       const { seen, plain } = await both('before\n\n\n\nafter', 8, keys(line), 'after each key')
       if (seen.text !== plain.text) other.push(line)
     }
-    expect(other).toEqual(['**new** x', '*new* x', '`new` x', '## a ##', '==a b==z', '- ```\nco', '1. ```js\nco'])
+    expect(other).toEqual(['**new** x', '*new* x', '`new` x', '## a ##', '==a b==z'])
+  })
+})
+
+// A list marker shows beside what is typed after it, so the line is not hidden whole (EP-19.35)
+describe('an opening marker typed after a list marker', () => {
+  const LEADS = ['* ', '2) ', '- - ', '- 1. ', '- a\n', '1. a\n', '> - ', '-   ']
+  const LINES = ['```\nco', '```js\nco', '~~~ js\nco', '```js\nco\n```\nxy', '## xy', '> xy', '> > xy', '> ```js\nco', '***\nxy']
+  it.each(places)('reads as with no marks $where, the plugin answering $answers', async ({ around: [before, after], answers }) => {
+    const wrong: string[] = []
+    // A quote's marker before the item is typed too, since the plugin hides it alone on its line
+    const quote = before.endsWith('> ') ? '> ' : ''
+    const start = before.slice(0, before.length - quote.length)
+    for (const line of [...LINES.flatMap(line => [`- ${line}`, `1. ${line}`]), ...LEADS.map(lead => `${lead}\`\`\`js\nco`)]) {
+      const { seen, plain } = await both(start + after, start.length, keys(quote + line), answers)
+      if (JSON.stringify(seen) !== JSON.stringify(plain)) wrong.push(`${line}: ${JSON.stringify(seen)}, not ${JSON.stringify(plain)}`)
+    }
+    expect(wrong).toEqual([])
+  })
+
+  const typed = async (line: string) => {
+    const it = await note('before\n\n\n\nafter', false)
+    await it.put(8)
+    for (const char of line) {
+      await it.type(char)
+      await it.answer(pluginShaped(it.text()))
+    }
+    return it
+  }
+
+  it('shows until text follows it or the caret leaves the line', async () => {
+    const heading = await typed('- ## ')
+    expect(heading.hidden()).toEqual([])
+    await heading.type('x')
+    await heading.answer(pluginShaped(heading.text()))
+    expect([heading.text(), heading.hidden()]).toEqual(['before\n\n- ## x\n\nafter', ['## ']])
+    const fence = await typed('- ```js')
+    expect(fence.hidden()).toEqual([])
+    await fence.put(0)
+    expect(fence.hidden()).toEqual(['```', 'js'])
+  })
+
+  it('shows no quote marker before the list marker, nor one beside text', async () => {
+    expect((await typed('> - ```')).hidden()).toEqual(['> '])
+    expect((await typed('- > a')).hidden()).toEqual(['> '])
+  })
+
+  it('takes what is typed back a character at a time', async () => {
+    const it = await typed('1. ```js')
+    for (const left of ['1. ```j', '1. ```', '1. ``']) {
+      await it.press({ key: 'Backspace' })
+      await it.answer(pluginShaped(it.text()))
+      expect([it.text(), it.head()]).toEqual([`before\n\n${left}\n\nafter`, 8 + left.length])
+    }
   })
 })
 

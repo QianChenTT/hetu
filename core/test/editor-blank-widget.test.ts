@@ -8,8 +8,6 @@ import { editorOn } from './hidden-view.ts'
 // whatever is seen beside it (EP-19.66). The marks go through the check of a plugin's call, on a real view
 
 const { note } = await editorOn('mac')
-// After the platform is set, which CodeMirror reads as it loads
-const { drawsGap, drawsNothing } = await import('../frontend/editor/hidden-text.ts')
 
 const hide = (from: number, to: number): Mark => ({ kind: 'hide', from, to })
 const widget = (from: number, to: number, shown: string): Mark => ({ kind: 'widget', from, to, text: shown })
@@ -32,7 +30,6 @@ function drawnText({ view }: Note): string {
   for (const each of page.querySelectorAll('.cm-hetu-hidden, .cm-hetu-widget')) each.remove()
   return page.textContent
 }
-const count = (text: string, char: string) => text.split(char).length - 1
 
 type Blank = (from: number, to: number) => Mark
 // Each note's text under the blank widget is the only one in capitals or, for a list, its marker
@@ -48,13 +45,13 @@ const shapes: Record<string, [string, string, (blank: Blank) => Mark[]]> = {
   'over a list marker with its space hidden': ['top\n- item', '-', blank => [blank(4, 5), hide(5, 6)]],
   'over a list marker with its space shown': ['top\n- item', '-', blank => [blank(4, 5)]],
 }
-// Texts that take no place on the line
-const flat: Record<string, string> = { 'a zero width space': '\u200b', 'joiners and a soft hyphen': '\u2060\u200d\u00ad', 'direction marks': '\u200e\u200f', 'a lone accent': '\u0301' }
+// Texts that take no place on the line and texts that draw a gap
+const blanks: Record<string, string> = { 'a zero width space': '\u200b', 'joiners and a soft hyphen': '\u2060\u200d\u00ad', 'direction marks': '\u200e\u200f', 'a lone accent': '\u0301', 'a space': ' ', 'wide spaces': '\u3000\u2003', 'a Hangul filler': '\u3164' }
 
-describe('text under a zero width widget', () => {
+describe('text under a blank widget', () => {
   it.each(Object.entries(shapes))('is left by every key that deletes, from every place: %s', async (_name, [text, under, marks]) => {
     const lost: string[] = []
-    for (const [name, shown] of Object.entries(flat)) {
+    for (const [name, shown] of Object.entries(blanks)) {
       for (let at = 0; at <= text.length; at++) {
         for (const keys of [BACK, ON]) {
           for (const key of keys) {
@@ -71,6 +68,14 @@ describe('text under a zero width widget', () => {
       }
     }
     expect(lost).toEqual([])
+  })
+
+  it('stays with its gap, before which the caret rests', async () => {
+    const made = await marked('foo--bar', [widget(3, 5, ' ')])
+    await made.put(5)
+    expect(made.head()).toBe(3)
+    await made.press({ key: 'Backspace' })
+    expect(made.text()).toBe('fo--bar')
   })
 
   it('does not stop a key from taking the one character seen beside it', async () => {
@@ -120,27 +125,5 @@ describe('text under a zero width widget', () => {
     await made.press({ key: 'Backspace' })
     expect(hiddenBy(new Map([['marks', new Map([['s', [mark]]])]]), before.changes({ from: 3, to: 4 }))).toEqual([])
     expect(made.text()).toBe(before.changes({ from: 3, to: 4 }).apply(before.doc).toString())
-  })
-})
-
-describe('a text that draws nothing', () => {
-  it.each(Object.entries(flat))('takes no place on the line: %s', (_name, shown) => {
-    expect([drawsNothing(shown), drawsGap(shown)]).toEqual([true, false])
-  })
-
-  it.each([['a space', ' '], ['a no-break space among joiners', '\u200b\u00a0\u200b'], ['a wide space', '\u3000'], ['the Hangul fillers', '\u3164'], ['an empty Braille cell', '\u2800']])('draws a gap: %s', (_name, shown) => {
-    expect([drawsNothing(shown), drawsGap(shown)]).toEqual([true, true])
-  })
-
-  it('is no gap once something is seen in it', () => {
-    expect(drawsGap(' • ')).toBe(false)
-  })
-
-  it('is one character of a line, its gap, among what is seen', async () => {
-    const made = await marked('foo--bar', [widget(3, 5, ' ')])
-    expect(count(drawnText(made), '-')).toBe(0)
-    await made.put(5)
-    await made.press({ key: 'Backspace' })
-    expect(made.text()).toBe('foobar')
   })
 })

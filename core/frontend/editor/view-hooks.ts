@@ -25,7 +25,7 @@ export function viewHooks(store: EditorStore, parts: () => { notes: Notes | null
       }
     },
     changed: (instance, changes, by, hid) => {
-      parts().drawer?.changed(instance, changes)
+      parts().drawer?.changed(instance, changes, by === 'human')
       if (by !== 'outside') parts().notes?.changed(instance.id)
       if (by === 'human') store.typed(instance.id)
       else if (by === 'plugin') store.noteChanged(instance.id)
