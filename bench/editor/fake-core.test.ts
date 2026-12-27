@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { build } from 'esbuild'
 import { describe, expect, it } from 'vitest'
 import { FakeCore, type Manifest } from './fake-core.ts'
 
@@ -121,6 +123,19 @@ describe('the fake core', () => {
     const listed = (await core().call('reader', 'luoshu.list', {})).reply as { result: { paths: string[] } }
     expect(listed.result.paths.length).toBeGreaterThan(0)
     expect(listed.result.paths.filter(path => !path.startsWith('Projects/'))).toEqual([])
+  })
+
+  it('refuses a folder the core\'s schema refuses', async () => {
+    for (const folder of ['', 'Projects/', 7]) {
+      expect((await core().call('window', 'luoshu.list', { folder })).reply).toEqual({ ok: false, refusal: { code: 'invalid' } })
+    }
+  })
+
+  // The bench is bundled for a browser, so an import of node anywhere under the fake core breaks it, which else only a
+  // look run would show
+  it('bundles for a browser', async () => {
+    const made = await build({ entryPoints: [path.join(import.meta.dirname, 'fake-core.ts')], bundle: true, platform: 'browser', format: 'esm', write: false, logLevel: 'silent' })
+    expect(made.errors).toEqual([])
   })
 
   it('lets one of two writes against one version land', async () => {

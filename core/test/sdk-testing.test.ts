@@ -1127,3 +1127,29 @@ describe('where the fake drawer says a view\'s shortcut puts focus', () => {
     expect(focusIn({ ...input, disabled: true }, opens)).toBe('view')
   })
 })
+
+// A plugin's test may count turns, so a hash that answers at once is never awaited
+describe('the memory luoshu\'s turns', () => {
+  it('answers read, write, remove and list in the microtasks it takes with a hash that answers at once', async () => {
+    const luoshu = new MemoryLuoshu(versionOf, async () => {})
+    luoshu.notes.set('a.md', 'a')
+    const caller = { kind: 'window', role: 'editor', n: 0 } as const
+    async function turns(action: string, args: object): Promise<number> {
+      const call: Call = { callId: action, caller, root: caller, action, args, deadline: Date.now() + TEST_BODY, canList: () => true }
+      const prepared = await luoshu.prepare(call)
+      if (!('scope' in prepared)) throw new Error(prepared.code)
+      let done = false
+      const answered = luoshu.perform(call, prepared).finally(() => { done = true })
+      let taken = 0
+      for (; !done; taken++) await null
+      await answered
+      return taken
+    }
+    expect([
+      await turns('luoshu.read', { path: 'a.md' }),
+      await turns('luoshu.write', { path: 'a.md', text: 'b', baseVersion: versionOf('a') }),
+      await turns('luoshu.remove', { path: 'a.md', baseVersion: versionOf('b') }),
+      await turns('luoshu.list', {}),
+    ]).toEqual([3, 4, 4, 3])
+  })
+})

@@ -29,7 +29,8 @@ describe('the bench copying its page', () => {
     await writeFile(path.join(folders.editor, 'index.html'), 'first')
     await copy()
     const wrong: number[] = []
-    for (let round = 0; round < 1500; round++) {
+    // With the queue taken out of page-copy.ts a run of 200 rounds ends several of them wrong
+    for (let round = 0; round < 200; round++) {
       // Each save is followed by an event and a second event before the first copy is done
       const pending: Promise<void>[] = []
       for (let n = 0; n < 5; n++) {
