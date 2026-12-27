@@ -3,7 +3,7 @@ import type { Arrangement, Axis, Box, Dropped, Edge, Fitted, Key, Node, Options,
 import { unheld } from './kept-sizes.ts'
 import { BAND_MAX, BAND_SHARE, BORDER, EDITOR, MAX_SPLIT_DEPTH, MAX_WINDOWS, NOTE_ARRIVE, VIEW_MIN_HEIGHT, VIEW_MIN_WIDTH } from './types.ts'
 import { lay, roomOf } from './fit.ts'
-import { beside, depthOf, has, join, refolded, removeWindow, reorder, shape, shelve, shelveWindow, stamped, tabsOf, tidy, windowOf, windowsOf, without, withHand } from './tree.ts'
+import { beside, depthOf, has, join, refolded, removeWindow, reorder, shape, shelve, shelveWindow, stamped, tabsOf, tidy, windowFor, windowOf, windowsOf, without, withHand } from './tree.ts'
 
 // dockview's bands: the smaller of a share of the box and a px cap, per side, tested left, right, top, bottom. A box that
 // can't hold two bands and a minimum on an axis has no side zones on that axis. own: the box is the carried tab's own window of
@@ -32,8 +32,9 @@ export function onBorder(room: { width: number, height: number }, point: { x: nu
 
 export const AXIS: Record<Edge, Axis> = { left: 'row', right: 'row', top: 'column', bottom: 'column' }
 
-// A drop's options: whole when a window is carried with all its tabs, at where among the drawn tabs it lands (zone 'tab')
-export type DropOptions = Options & { whole?: boolean, at?: number }
+// A drop's options: whole when a window is carried with all its tabs, waiting the views in tab order of one that comes from the
+// shelf, at where among the drawn tabs it lands (zone 'tab')
+export type DropOptions = Options & { whole?: boolean, waiting?: readonly Key[], at?: number }
 
 export function without2(shelf: Arrangement['shelf'], key: Key) {
   return shelf.filter(w => w.key !== key)
@@ -67,7 +68,7 @@ export function drop(arrangement: Arrangement, key: Key, target: Key | 'shelf', 
   const own = windowOf(arrangement.root, key)
   const waiting = own === null || fitted.queued.includes(key)
   const whole = options.whole === true && own !== null && !waiting
-  const views = whole ? tabsOf(own) : [key]
+  const views = whole ? tabsOf(own) : own === null ? [...options.waiting ?? [key]] : [key]
 
   if (target === 'shelf') {
     if (key === EDITOR) return { ok: false, why: 'editor-stays' }
@@ -110,7 +111,7 @@ export function drop(arrangement: Arrangement, key: Key, target: Key | 'shelf', 
       root = join(kept, anchor, views, zone === 'tab' ? options.at : undefined, key)
       folded = folded.map(k => k === was ? key : k)
     } else {
-      root = beside(kept, anchor, whole ? own! : key, AXIS[zone as Edge], zone === 'left' || zone === 'top')
+      root = beside(kept, anchor, whole ? own! : own === null ? windowFor(views, key) : key, AXIS[zone as Edge], zone === 'left' || zone === 'top')
     }
     named = [...views, anchor]
   }

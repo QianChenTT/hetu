@@ -1,7 +1,9 @@
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import { type Box, EDITOR, type Key } from '../grid/index.ts'
-import { handle } from './carrying.tsx'
+import { handle, handleQueued } from './carrying.tsx'
 import { act, at, type Shown } from './drawing.ts'
+import { columnOf, onMap } from './map-room.ts'
+import type { QueueItem } from './shapes.ts'
 import { sideStrip } from './strip.ts'
 import { fullName, ownerSaid, titleOf, titlesOf } from './words.ts'
 import type { Direction } from './zones.ts'
@@ -16,14 +18,12 @@ const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'righ
 // What its keys do, said in the map itself for as long as it stands. The bar has room for less and says what a drop would do
 const HINTS = { none: 'Drag or Enter to move. Escape leaves', keys: 'Arrows aim, Enter drops, Escape puts it down', pointer: 'Let go to drop. Escape calls it off' }
 
-type Lifted = { view: Key, whole: boolean }
-
 // Enter, Space or a reader's activation: picks it up, or drops what is in hand
-function lifts(shown: Shown, { view, whole }: Lifted) {
+function lifts(shown: Shown, picks: () => void) {
   const { grid } = shown
   const lift = () => act(shown, () => {
     if (grid.snapshot().carried?.by === 'keys') grid.carryEnd()
-    else grid.carryFrom(view, whole, null)
+    else picks()
   })
   return {
     onKeyDown: (event: KeyboardEvent) => {
@@ -55,15 +55,30 @@ function Block({ view, box, ...shown }: Shown & { view: Key, box: Box }) {
   const held = (key?: Key) => (carried !== null && (key === undefined ? carried.whole && views.includes(carried.view) : carried.view === key) ? '' : undefined)
   const size = `${Math.round(box.width)} by ${Math.round(box.height)}`
   return (
-    <div className="grid-block" style={at(box)} data-grid-block={view} data-carried={held()} onPointerDown={handle(shown, view)}>
-      <button type="button" className="grid-block-whole" aria-label={`${views.length > 1 ? `Window of ${views.length}: ` : ''}${said.map(each => each.name).join(', ')}, ${size}`} {...lifts(shown, { view, whole: true })} />
+    <div className="grid-block" style={at(onMap(state, box))} data-grid-block={view} data-carried={held()} onPointerDown={handle(shown, view)}>
+      <button type="button" className="grid-block-whole" aria-label={`${views.length > 1 ? `Window of ${views.length}: ` : ''}${said.map(each => each.name).join(', ')}, ${size}`} {...lifts(shown, () => grid.carryFrom(view, true, null))} />
       {said.map(({ key, title, owner, name }) => (views.length === 1
         ? <span key={key} className="grid-block-line" aria-hidden="true"><Who title={title} owner={owner} among={among} /></span>
         : (
-          <button key={key} type="button" className="grid-block-line" data-grid-line={key} data-carried={held(key)} aria-label={`${name}, by itself`} title={name} {...lifts(shown, { view: key, whole: false })}>
+          <button key={key} type="button" className="grid-block-line" data-grid-line={key} data-carried={held(key)} aria-label={`${name}, by itself`} title={name} {...lifts(shown, () => grid.carryFrom(key, false, null))}>
             <Who title={title} owner={owner} among={among} />
           </button>
         )))}
+    </div>
+  )
+}
+
+// A window that waits, picked up and dropped as any. Its views are one block, as they came to wait together and go back so
+function Waiting({ item, ...shown }: Shown & { item: QueueItem }) {
+  const { grid, state } = shown
+  const { id, title, owner, keys, reason } = item
+  const more = keys.length > 1 ? `+${keys.length - 1}` : ''
+  const name = `${owner === '' ? title : fullName(owner, title)}${keys.length > 1 ? ` and ${keys.length - 1} more` : ''}`
+  return (
+    <div className="grid-block grid-block-waits" data-grid-block={id} data-carried={state.carried?.view === item.shown ? '' : undefined} title={reason} onPointerDown={handleQueued(shown, id)}>
+      <button type="button" className="grid-block-whole" aria-label={`${name}, ${reason}`} {...lifts(shown, () => grid.carryQueued(id, null))} />
+      <span className="grid-block-line" aria-hidden="true"><bdi className="grid-name">{title}</bdi>{more !== '' && <span className="grid-owner">{more}</span>}</span>
+      {owner !== '' && <span className="grid-block-line" aria-hidden="true"><span className="grid-owner">{owner}</span></span>}
     </div>
   )
 }
@@ -78,13 +93,14 @@ export function ArrangeMap(shown: Shown) {
     event.preventDefault()
     if (direction !== undefined) act(shown, () => grid.steer(direction, event.shiftKey))
   }
+  const { count, items } = state.queue
   const among = titlesOf(state.arrangement, state.views)
   const places = [
     ...[...state.fitted.windows].map(([view, box]) => ({ box, drawn: <Block key={grid.tabsWith(view)[0]} {...shown} view={view} box={box} /> })),
     ...[...state.fitted.strips].map(([view, box]) => ({
       box,
       drawn: (
-        <div key={`strip ${view}`} className={`grid-block grid-block-strip${sideStrip(box.edge) ? ' grid-block-side' : ''}`} style={at(box) as CSSProperties}>
+        <div key={`strip ${view}`} className={`grid-block grid-block-strip${sideStrip(box.edge) ? ' grid-block-side' : ''}`} style={at(onMap(state, box)) as CSSProperties}>
           {grid.tabsWith(view).map(each => <span key={each} className="grid-block-line"><Who title={titleOf(state.arrangement, state.views, each)} owner={state.views.get(each)?.owner ?? ''} among={among} /></span>)}
         </div>
       ),
@@ -92,6 +108,12 @@ export function ArrangeMap(shown: Shown) {
   ]
   return (
     <div className="grid-map" role="group" aria-label="Arrange windows" aria-describedby="grid-hint" data-grid-map="" onKeyDown={key}>
+      {count > 0 && (
+        <div className="grid-map-queue" data-grid-waits="" role="group" aria-label={`Queue, ${count} waiting`} style={{ width: columnOf(state) }}>
+          <div className="grid-map-queue-said" aria-hidden="true">{`Queue, ${count} waiting`}</div>
+          {items.filter(item => !item.leaving).map(item => <Waiting key={item.id} {...shown} item={item} />)}
+        </div>
+      )}
       {places.sort(({ box: a }, { box: b }) => a.x - b.x || a.y - b.y).map(each => each.drawn)}
       <div id="grid-hint" className="grid-hint" role="status">{HINTS[state.carried?.by ?? 'none']}</div>
     </div>

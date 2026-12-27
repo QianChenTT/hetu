@@ -103,7 +103,7 @@ export class WindowFocus {
     keepHeldKey()
   }
 
-  // Where an act leaves focus, for one made from what the grid draws itself: the strip a window folded to or the window that
+  // Where an act leaves focus, for one made from what the grid draws itself or the queue's control: the strip a window folded to or the window that
   // opened. A window still closing holds it only where what held it went, as its strip stands once it is closed. Focus in the
   // note or a view is left where it is
   private wanted(): void {
@@ -116,7 +116,7 @@ export class WindowFocus {
     if (closing && !lost) return
     if (!closing) grid.focusWanted(true)
     const to = this.find(view)
-    if (to === null || to === active || (!lost && !root.contains(active) && !said.contains(active))) return
+    if (to === null || to === active || (!lost && !root.contains(active) && !said.contains(active) && !active.matches('[data-grid-queue]'))) return
     rest(to)
     keepHeldKey()
   }
@@ -149,7 +149,7 @@ export class WindowFocus {
   }
 
   // To this, else to what is hetu's own and there whatever window went
-  private toOwn(element: HTMLElement | null): void {
+  toOwn(element: HTMLElement | null): void {
     const queue = document.querySelector<HTMLElement>('[data-grid-queue]')
     const own = element ?? (seen(queue) ? queue : document.getElementById('title'))
     if (own !== null) this.parts.rest(own)

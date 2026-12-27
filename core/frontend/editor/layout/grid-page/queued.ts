@@ -6,6 +6,9 @@ import { inWords, list, ownerSaid, titleOf, titlesOf } from './words.ts'
 
 // The page's side of the queue: each waiting window as it is drawn, and what bringing one back does
 
+// The waiting window of this name, null once it no longer waits
+export const waiterOf = (stand: Stand, id: Key): Waiter | null => waitersIn(stand).find(each => each.id === id) ?? null
+
 const waitersIn = ({ arrangement, fitted, views }: Stand): Waiter[] => waitersOf(arrangement, fitted.queued, view => views.has(view))
 
 // drawnSize is what an instance's view was last laid at, null when it never was
@@ -34,8 +37,8 @@ const named = (stand: Stand, keys: readonly Key[]) => list(keys.map(key => inWor
 // A waiting window brought back: where it stood, else the best place left that sends no other window away. null when it no
 // longer waits or no place takes it
 export function bringBack(found: Stand, id: Key): Act | null {
-  const waiter = waitersIn(found).find(each => each.id === id)
-  if (waiter === undefined) return null
+  const waiter = waiterOf(found, id)
+  if (waiter === null) return null
   const stand = { ...found, arrangement: drawnNow(found) }
   const { keys, shown, was } = waiter
   const side = sideOr(stand.views.get(shown)?.side, stand.sizeOf(shown))
@@ -46,7 +49,7 @@ export function bringBack(found: Stand, id: Key): Act | null {
 
 // What the line says when nothing takes it
 export function staysSaid(stand: Stand, id: Key): string {
-  const keys = waitersIn(stand).find(each => each.id === id)?.keys ?? []
+  const keys = waiterOf(stand, id)?.keys ?? []
   const many = keys.length > 1
   return keys.length === 0 ? '' : `${named(stand, keys)} ${many ? 'stay' : 'stays'} in the queue: no room for ${many ? 'them' : 'it'}`
 }

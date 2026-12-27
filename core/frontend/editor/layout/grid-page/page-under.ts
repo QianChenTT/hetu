@@ -5,7 +5,7 @@
 const UNDER = '#base, #editors, #app-controls > button, #bar > button'
 
 // Whether focus is on nothing at all
-export const nowhere = () => document.activeElement === null || document.activeElement === document.body
+const nowhere = () => document.activeElement === null || document.activeElement === document.body
 
 // The mark and what names each item of what stands over the page, both as in a dataset
 type Over = { mark: 'gridMapped' | 'gridQueueing', item: 'gridBlock' | 'gridQueued' }
@@ -32,6 +32,11 @@ export class PageUnder {
     document.addEventListener('focusout', () => queueMicrotask(() => this.keep()))
   }
 
+  // Whether focus is on what stands here or on nothing, so it goes somewhere as that goes
+  hasFocus(): boolean {
+    return nowhere() || this.lights.contains(document.activeElement)
+  }
+
   // Focus on nothing goes back to the item it was in, as when that one is drawn no more
   keep(): void {
     if (this.open && nowhere()) this.first()
@@ -53,10 +58,10 @@ export class PageUnder {
     else this.drawnUnder.disconnect()
   }
 
-  // Focus on this item, the one it was in last or else the first there is
+  // Focus on this item, the one it was in last, else the first that stands in no list of what waits, else the first there is
   first(name: string | null = this.at): void {
     const items = [...this.lights.querySelectorAll<HTMLElement>(`[${attribute(this.over.item)}]`)]
-    const item = items.find(each => each.dataset[this.over.item] === name) ?? items[0]
+    const item = items.find(each => each.dataset[this.over.item] === name) ?? items.find(each => each.closest('[data-grid-waits]') === null) ?? items[0]
     const to = item?.matches('button') === true ? item : item?.querySelector<HTMLElement>('button')
     to?.focus({ preventScroll: true })
   }

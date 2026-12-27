@@ -131,7 +131,7 @@ function uncover(grid: GridPage): void {
 // The page under the map or the open queue. What goes gives focus back before what comes takes it
 function covering(grid: GridPage, focus: WindowFocus, lights: HTMLElement): Pick<Outside, 'covered'> & Pick<Grid, 'takesFocus'> {
   const mapping = new Mapping(focus, lights)
-  const queueing = new Queueing({ focus, lights, wanted: () => grid.focusWanted() !== null })
+  const queueing = new Queueing({ focus, lights, wanted: () => grid.focusWanted() !== null, carries: () => grid.snapshot().carried !== null })
   return {
     covered: by => {
       if (by === 'map') queueing.drawn(false)
@@ -174,6 +174,12 @@ function watchUse(grid: GridPage, stage: HTMLElement): void {
   window.addEventListener('pagehide', () => grid.flush())
 }
 
+// The view an instance draws, null for none
+function viewDrawnBy(views: readonly ViewInstance[], instance: string): string | null {
+  const held = views.find(each => each.instance === instance)
+  return held === undefined ? null : keyOf(held)
+}
+
 export const startGrid: StartGrid = parts => {
   const { stage, mac, views, notes, kept, save, place, schedule, rest, laidSize } = parts
   const root = document.createElement('div')
@@ -183,10 +189,7 @@ export const startGrid: StartGrid = parts => {
   const grid = new GridPage({ save, kept, measure: wordWidth(root), clock: clockOf(place), undoHeld, drawnSize: laidSize })
   // The heads' words are measured in their face, so again once one arrives
   document.fonts.addEventListener('loadingdone', () => grid.redraw())
-  const viewOf = (instance: string) => {
-    const held = views().find(each => each.instance === instance)
-    return held === undefined ? null : keyOf(held)
-  }
+  const viewOf = (instance: string) => viewDrawnBy(views(), instance)
   const focus = new WindowFocus({ grid, root, said: outside.said, viewOf, rest })
   const { covered, takesFocus } = covering(grid, focus, outside.lights)
   const drawn = drawnWindows(grid, root, { ...outside, covered }, parts)

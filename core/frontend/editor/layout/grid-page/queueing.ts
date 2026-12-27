@@ -1,15 +1,17 @@
 import { keepHeldKey } from '../../acts.ts'
 import type { WindowFocus } from './focus.ts'
-import { nowhere, PageUnder } from './page-under.ts'
+import { PageUnder } from './page-under.ts'
 
 // The page under the open queue. Focus goes to the first card, and as the queue closes to where the act that closed it wants it,
-// else back to where it was
+// to its control as a card is dragged out of it, else back to where it was
 
 type Parts = {
   focus: WindowFocus
   lights: HTMLElement
   // Whether an act says where focus goes, which the focus rests as everything is laid
   wanted(): boolean
+  // Whether a card left the queue in the person's hand
+  carries(): boolean
 }
 
 export class Queueing {
@@ -29,7 +31,7 @@ export class Queueing {
   drawn(open: boolean): void {
     const { under } = this
     if (open === under.open) return under.keep()
-    const { focus, lights, wanted } = this.parts
+    const { focus, wanted, carries } = this.parts
     // Focus first, as what turns inert loses it to nothing
     if (open) {
       focus.leave()
@@ -40,9 +42,11 @@ export class Queueing {
     keepHeldKey()
     if (open) return
     const active = document.activeElement
-    const own = nowhere() || lights.contains(active)
-    if (own && !wanted()) return focus.back()
+    const own = under.hasFocus()
+    if (own && !wanted() && !carries()) return focus.back()
     focus.forget()
+    // Its control has focus while a window from it is dragged, so the page hears the keys that call the drag off
+    if (own && carries()) return focus.toOwn(null)
     if (own && active instanceof HTMLElement) active.blur()
   }
 }

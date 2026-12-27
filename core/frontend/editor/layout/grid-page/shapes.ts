@@ -31,8 +31,8 @@ export type Act = { arrangement: Arrangement, named: Key[], said: string, focus?
 // refused, act is null for a drop that does nothing, and home that it stands there already
 export type Over = { target: Key | 'shelf', zone: Zone, at?: number, line?: Box, box: Box | null, words: string, act: Act | null, home: boolean }
 // A window or a tab in the person's hand, by the pointer or picked up by a key. whole says every tab of its window goes with
-// it, name is the sentence beside the pointer and fitting the windows it would fit as they are
-export type InHand = { view: Key, whole: boolean, by: 'pointer' | 'keys', name: string, owner: string, over: Over | null, fitting: readonly Key[] }
+// it, waits that it comes from the queue, name is the sentence beside the pointer and fitting the windows it would fit as they are
+export type InHand = { view: Key, whole: boolean, by: 'pointer' | 'keys', waits: boolean, name: string, owner: string, over: Over | null, fitting: readonly Key[] }
 
 // A running view that waits and why: put away by hand, or no room
 export type Waits = { key: Key, by: 'hand' | 'room' }

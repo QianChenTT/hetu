@@ -1,10 +1,11 @@
 import { type Arrangement, type Divider, EDITOR, EDITOR_SIZE, fit, type Fitted, type Key, type Options, type Room, tabsOf, windowOf } from '../grid/index.ts'
 import { drawn, windowAt } from './drawn.ts'
 import { Held } from './held.ts'
+import { offMap } from './map-room.ts'
 import { type ActedOn, Moves } from './moves.ts'
 import { putAway } from './put-away.ts'
 import { Queue } from './queue.ts'
-import { queuedIn, staysSaid, Ways } from './queued.ts'
+import { queuedIn, staysSaid, waiterOf, Ways } from './queued.ts'
 import { Reading } from './reading.ts'
 import type { Act, GridOptions, GridSnapshot, Stand, ViewInfo } from './shapes.ts'
 import { Covered, show } from './show.ts'
@@ -202,9 +203,21 @@ export class GridPage {
     if (this.loaded) this.moves.carryFrom({ view, whole, by: start === null ? 'keys' : 'pointer' }, start)
   }
 
+  // A waiting window picked up, by its card or by its block on the map. The open queue goes at once, so what is under it is seen
+  carryQueued(id: Key, start: Point | null): void {
+    const stand = this.acting()
+    const waiter = stand === null ? null : waiterOf(stand, id)
+    if (waiter === null) return
+    if (this.queue.open) {
+      this.queue.set(false)
+      this.queue.stop()
+    }
+    this.moves.carryFrom({ view: waiter.shown, whole: true, by: start === null ? 'keys' : 'pointer' }, start, waiter)
+  }
+
   carryTo(point: Point): void {
     const { arrangement, fitted, room, notes, heads, arranging } = this.shown
-    this.moves.carryTo(point, { arrangement, fitted, room, notes: arranging ? [] : notes, heads: arranging ? new Map() : heads, cell: this.options.measure('0') })
+    this.moves.carryTo(point, { arrangement, fitted, room, notes: arranging ? [] : notes, heads: arranging ? new Map() : heads, cell: this.options.measure('0'), column: -offMap(this.shown, { x: 0, y: 0 }).x })
   }
 
   // An arrow with it picked up, with tabs along those of the window it is aimed at
@@ -213,6 +226,9 @@ export class GridPage {
   }
 
   carryEnd(): void {
+    const { carried } = this.shown
+    // One that comes from the queue is used by it, as one a press on its card brings back
+    if (carried?.waits === true && carried.over?.act != null) this.current = carried.view
     this.moves.carryEnd()
   }
 
@@ -247,9 +263,11 @@ export class GridPage {
     if (this.queue.open && this.queue.scrollBy(by)) this.redraw()
   }
 
-  // A card brought on screen
-  revealQueued(id: Key): void {
-    if (this.queue.reveal(id)) this.redraw()
+  // A card that focus came to, brought on screen
+  reachQueued(id: Key): void {
+    this.queue.reveal(id)
+    this.pointed = id
+    this.redraw()
   }
 
   // A waiting window brought back to where its outline stood, which closes the queue. With no place it stays there, which the

@@ -7,7 +7,8 @@ const PARTS = '[data-grid-window], [data-grid-strip], [data-grid-divider]'
 // How far apart two stops of one row may stand, px
 const ROW = 8
 
-const stops = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(STOPS)].filter(each =>
+// Every stop there is, in the page's own order
+export const stops = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(STOPS)].filter(each =>
   each.getAttribute('tabindex') !== '-1' && !each.matches(':disabled') && each.closest('[inert]') === null && each.checkVisibility({ visibilityProperty: true }))
 
 // The element Tab, back with Shift, goes to from the focused one. null where the browser's own order is right: with neither of

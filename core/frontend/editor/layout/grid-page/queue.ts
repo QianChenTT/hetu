@@ -44,6 +44,8 @@ export class Queue {
   // Each window's body as last drawn, which a window just put away leaves from
   private bodies: ReadonlyMap<Key, Box> = new Map()
   private labels = new Map<Key, CardLabel>()
+  // Where each card comes to stand
+  private stands: ReadonlyMap<Key, Box> = new Map()
   private scrolled = 0
   private most = 0
   private height = 0
@@ -77,7 +79,7 @@ export class Queue {
 
   // A card brought on screen, as arrows move to it
   reveal(id: Key): boolean {
-    const box = this.last?.items.find(each => each.id === id)?.box
+    const box = this.stands.get(id)
     if (!this.isOpen || box === undefined) return false
     if (box.y < REVEAL_TOP) return this.scrollBy(box.y - REVEAL_TOP)
     return box.y + box.height > this.height && this.scrollBy(box.y + box.height - this.height + REVEAL_BOTTOM)
@@ -88,6 +90,7 @@ export class Queue {
     const open = this.isOpen
     this.height = room.height
     const targets = this.targets(waiting, outlines, room, measure)
+    this.stands = new Map(targets.map(({ id, box }) => [id, box]))
     const bodies = new Map([...fitted.windows].map(([key, box]) => {
       const head = (heads.get(key)?.rows ?? 1) * HEAD
       return [key, { ...box, y: box.y + head, height: Math.max(0, box.height - head) }]

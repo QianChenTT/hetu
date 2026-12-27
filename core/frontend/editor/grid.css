@@ -275,7 +275,7 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-strip-side[data-grid-ghost] > button.grid-cap { width: calc(28px - var(--gl, 0px)); }
 
 /* The light on a closing window's moving edge, over every layer a plugin draws in */
-.grid-lights { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.grid-lights { position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
 
 .grid-light { position: absolute; }
 
@@ -312,6 +312,15 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-block[data-carried] { outline: 1px solid var(--i); outline-offset: -1px; }
 
 .grid-block[data-carried] :is(.grid-name, .grid-owner), .grid-block-line[data-carried] :is(.grid-name, .grid-owner) { color: var(--t40); }
+
+/* The windows that wait stand in a column of their own at the map's left, each a block with its owner under its name */
+.grid-map-queue { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; gap: 5px; box-sizing: border-box; padding: 0 5px 5px 0; overflow: hidden auto; }
+
+.grid-map-queue-said { flex: none; height: var(--R); padding: 0 1ch; line-height: var(--R); color: var(--t70); white-space: nowrap; }
+
+.grid-block-waits { position: relative; flex: none; }
+
+.grid-block-waits :is(.grid-name, .grid-owner:only-child) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* What the map's keys do, over the blank foot of the blocks and above a strip along the end */
 .grid-hint { position: absolute; bottom: calc(var(--R) + 3ch); left: 50%; translate: -50%; max-width: 100%; padding: 0 1ch; border: 1px solid var(--t14); background: var(--g); color: var(--t70); white-space: nowrap; pointer-events: none; }
@@ -392,7 +401,7 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
    takes the pointer wherever that view is seen */
 .grid-queue-layer > .grid-card { position: absolute; display: block; overflow: visible; max-width: none; border-radius: 0; background: none !important; color: var(--i); outline: 1px solid var(--t40); outline-offset: 0; pointer-events: none; }
 
-.grid-queue-layer > .grid-card[data-cover] { pointer-events: auto; }
+.grid-queue-layer > .grid-card[data-cover] { pointer-events: auto; touch-action: none; }
 
 .grid-queue-layer > .grid-card[data-blank] { background: var(--ground) !important; }
 
@@ -413,6 +422,9 @@ html[data-grid-drag="window"] * { cursor: grabbing !important; }
 .grid-card-title > .grid-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--i); }
 
 .grid-card-label .grid-owner { flex: none; }
+
+/* In light the blurred page is a mid grey, which an owner's grey can't be read on */
+:root[data-theme="light"] .grid-card-label .grid-owner { color: var(--i); }
 
 .grid-card > .grid-card-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 1ch; white-space: normal; text-align: center; color: var(--t70); }
 
