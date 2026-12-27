@@ -24,7 +24,7 @@ export type WindowSource = {
   // Everything was laid over its places, or the plain layout drew in its stead
   placed?(): void
   // The views that wait and are seen all the same, absent for none
-  waiting?(): Stood
+  waitingSeen?(): Stood
 }
 
 // Views that stand scaled over the page in no slot, each in a box of the stage and faded in by show, 0 to 1, and how far the page

@@ -10,7 +10,7 @@ import { GridPage } from './controller.ts'
 import { WindowFocus } from './focus.ts'
 import { GridView, type Outside, placesIn } from './grid.tsx'
 import { Mapping, pageLayerHeld } from './mapping.ts'
-import { watchPresses } from './press.ts'
+import { pressKept, watchPresses } from './press.ts'
 import { Queueing } from './queueing.ts'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
 import type { Clock } from './slide.ts'
@@ -34,8 +34,9 @@ export type GridParts = {
   schedule(): void
   // Focus on an element, as the page's own move
   rest(to: HTMLElement): void
-  // The size a view was last laid at, null for one never laid since the start
-  laidSize(instance: string): { width: number, height: number } | null
+  // The size a view was last laid at, null for one never laid since the start, removed for one whose frame loaded anew by itself
+  // and is never given back to it
+  laidSize(instance: string): { width: number, height: number } | 'removed' | null
 }
 
 // arrange opens the map of the windows and closes it again, which the core key Mod+\ asks for
@@ -129,9 +130,13 @@ function uncover(grid: GridPage): void {
 }
 
 // The page under the map or the open queue. What goes gives focus back before what comes takes it
-function covering(grid: GridPage, focus: WindowFocus, lights: HTMLElement): Pick<Outside, 'covered'> & Pick<Grid, 'takesFocus'> {
+function covering(grid: GridPage, root: HTMLElement, focus: WindowFocus, lights: HTMLElement): Pick<Outside, 'covered'> & Pick<Grid, 'takesFocus'> {
   const mapping = new Mapping(focus, lights)
-  const queueing = new Queueing({ focus, lights, wanted: () => grid.focusWanted() !== null, carries: () => grid.snapshot().carried !== null })
+  const queueing = new Queueing({
+    focus, lights, wanted: () => grid.focusWanted() !== null, carries: () => grid.snapshot().carried !== null,
+    // The plain layout stands in too, or the drawing went while the grid has it open still
+    byItself: () => grid.snapshot().queue.count === 0 || grid.snapshot().queue.open || !root.isConnected,
+  })
   return {
     covered: by => {
       if (by === 'map') queueing.drawn(false)
@@ -168,7 +173,7 @@ function watchUse(grid: GridPage, stage: HTMLElement): void {
   }, true)
   onOwnMessage<{ hetu?: unknown, press?: { down?: unknown, x?: unknown, y?: unknown } }>(data => {
     const { down, x, y } = data?.press ?? {}
-    if (data?.hetu === 'press' && down === true && typeof x === 'number' && typeof y === 'number') pressed(x, y)
+    if (data?.hetu === 'press' && down === true && !pressKept() && typeof x === 'number' && typeof y === 'number') pressed(x, y)
     else if (data?.hetu === 'frame-key') grid.typed()
   })
   window.addEventListener('pagehide', () => grid.flush())
@@ -191,12 +196,12 @@ export const startGrid: StartGrid = parts => {
   document.fonts.addEventListener('loadingdone', () => grid.redraw())
   const viewOf = (instance: string) => viewDrawnBy(views(), instance)
   const focus = new WindowFocus({ grid, root, said: outside.said, viewOf, rest })
-  const { covered, takesFocus } = covering(grid, focus, outside.lights)
+  const { covered, takesFocus } = covering(grid, root, focus, outside.lights)
   const drawn = drawnWindows(grid, root, { ...outside, covered }, parts)
   focus.watch(window)
   watchPresses(window)
   watchUse(grid, stage)
-  watchTab(root, () => grid.snapshot().arranging || grid.snapshot().queue.open)
+  watchTab(root, () => grid.snapshot().arranging || grid.snapshot().queue.open, pageLayerHeld)
   watchKeys(grid, mac, act => {
     flushSync(act)
     place()
@@ -218,7 +223,7 @@ export const startGrid: StartGrid = parts => {
       namesAll: true,
       strip: id => (id === 'tabs-main' ? root.querySelector<HTMLElement>('.grid-tabs') : null),
       moving: () => grid.snapshot().moving,
-      waiting: () => waitingIn(grid.snapshot()),
+      waitingSeen: () => waitingIn(grid.snapshot()),
       placed: () => {
         outside.keep()
         // The plain layout has no map and no queue

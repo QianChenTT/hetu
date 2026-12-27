@@ -11,8 +11,8 @@ export const waiterOf = (stand: Stand, id: Key): Waiter | null => waitersIn(stan
 
 const waitersIn = ({ arrangement, fitted, views }: Stand): Waiter[] => waitersOf(arrangement, fitted.queued, view => views.has(view))
 
-// drawnSize is what an instance's view was last laid at, null when it never was
-export function queuedIn(stand: Stand, heads: ReadonlyMap<Key, Head>, measure: Measure, drawnSize: (instance: string) => Shape | null): { waiting: Waiting[], outlines: Outlines } {
+// drawnSize is what an instance's view was last laid at, null when it never was and removed once its frame was taken out
+export function queuedIn(stand: Stand, heads: ReadonlyMap<Key, Head>, measure: Measure, drawnSize: (instance: string) => Shape | 'removed' | null): { waiting: Waiting[], outlines: Outlines } {
   const { arrangement, fitted, room, views, sizeOf } = stand
   const waiters = waitersIn(stand)
   const among = titlesOf(arrangement, views)
@@ -21,8 +21,10 @@ export function queuedIn(stand: Stand, heads: ReadonlyMap<Key, Head>, measure: M
   const waiting = waiters.map(({ id, keys, shown, by }, i): Waiting => {
     const { instance, owner, down } = views.get(shown)!
     const title = titleOf(arrangement, views, shown)
-    const drawn = drawnSize(instance)
-    return { id, keys, shown, title, owner: ownerSaid(title, owner, among), reason: by === 'hand' ? 'put away' : 'no room', instance, down, opened: drawn !== null, shape: drawn ?? shapes[i]! }
+    const laid = drawnSize(instance)
+    const removed = laid === 'removed'
+    const drawn = removed ? null : laid
+    return { id, keys, shown, title, owner: ownerSaid(title, owner, among), reason: by === 'hand' ? 'put away' : 'no room', instance, down, opened: removed || drawn !== null, removed, shape: drawn ?? shapes[i]! }
   })
   // How long a side strip's words are, from its top: `[+]`, the title, the owner and `+n`
   const words = (view: Key) => {

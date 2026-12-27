@@ -3,7 +3,7 @@ import { dragTokenOf, type FrameAsks, FrameInbox, frameAsks, type FramePlaces, O
 import { later } from '../lib/later.ts'
 import { useUpActivation } from '../lib/user-activation.ts'
 import type { Rect } from './drag.ts'
-import { type Laid, laidSize, lay, type Size, stand } from './lay.ts'
+import { type Laid, laidSize, lay, showWaiting, type Size } from './lay.ts'
 import { Parked } from './parked.ts'
 import { PressAsks } from './press-asks.ts'
 import { placesOf } from './press-boxes.ts'
@@ -208,6 +208,8 @@ export class Frames {
   private lastPlaced: string | null = null
   // Told the URL main served the frame from once for each time it took focus on its own
   onTheft: ((url: string) => void) | null = null
+  // Told once a frame was taken out for loading anew, whose place may say so
+  onNavigated: (() => void) | null = null
   // Told to take focus from the frame holding it, or from the title where it rested. note gives it back to the note or
   // to the view a shortcut opened, wait rests it on the title while main's answer is late, and title leaves it there: for
   // the frame the human pressed last, whose focus came too late for that press with nothing done since, so no key after
@@ -547,19 +549,20 @@ export class Frames {
 
   // The frame of a view that waits, shown scaled in a box and inert. A let-in or a press that could still bring focus into it
   // ends first, so main drops any key headed for it. False with nothing of it to show, as it mounts none
-  stand(instance: string, box: Rect, show: number): boolean {
+  showWaiting(instance: string, box: Rect, show: number): boolean {
     const held = this.mounted.get(instance)
     if (held?.element == null) return false
     held.box = null
     if (this.pressedIn?.instance === instance) this.pressedIn = null
     if (this.guard.letIn() === instance || this.guard.awaited() === instance) this.guard.left()
-    const stands = stand(held.element, box, show)
+    const stands = showWaiting(held.element, box, show)
     this.reportLetIn()
     return stands
   }
 
-  // The size its frame was last laid at, null for a view with none
-  laidSize(instance: string): Size | null {
+  // The size its frame was last laid at, null for a view with none, removed where it went for loading anew
+  laidSize(instance: string): Size | 'removed' | null {
+    if (this.navigated.has(instance)) return 'removed'
     const element = this.mounted.get(instance)?.element ?? null
     return element === null ? null : laidSize(element)
   }
@@ -630,6 +633,7 @@ export class Frames {
     const load = this.loads.loaded(instance)
     if (load === 'navigated') {
       this.remove(instance, true)
+      this.onNavigated?.()
       return
     }
     if (load !== 'port' || held.element?.contentWindow == null) return

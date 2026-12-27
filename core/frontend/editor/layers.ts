@@ -4,7 +4,7 @@ import { keepHeldKey } from './acts.ts'
 import { type DrawHooks, TreeView } from './draw.ts'
 import type { Rect } from './drag.ts'
 import { closesFocusedTab, picksTab, tabTarget } from './keys.ts'
-import { type Laid, laidSize, lay, type Size, stand } from './lay.ts'
+import { type Laid, laidSize, lay, showWaiting, type Size } from './lay.ts'
 import { STRIP_IDS } from './layout/arrange.ts'
 import { columnsSource, type Placeholder, placeholdersOf, type Stood, type WindowSource } from './layout/window-source.ts'
 import type { TabLabel } from './tab-name.ts'
@@ -31,8 +31,8 @@ export type FramesLike = {
   // The frame drawing a view instance, laid over its slot or hidden for null
   place(owner: string, instance: string, frame: string, box: Laid | null): void
   // A waiting view's frame shown scaled in a box, inert. It mounts none, so it is false for a view never shown
-  stand(instance: string, box: Rect, show: number): boolean
-  laidSize(instance: string): Size | null
+  showWaiting(instance: string, box: Rect, show: number): boolean
+  laidSize(instance: string): Size | 'removed' | null
   forget(keep: ReadonlySet<string>): void
   // Everything placed, so main hears where the frames sit and what is drawn over them
   placed(): void
@@ -194,8 +194,9 @@ export class Layers {
     return shown
   }
 
-  // The size a view was last laid at, shown now or not, null for one never laid since the start
-  laidSize(instance: string): Size | null {
+  // The size a view was last laid at, shown now or not, null for one never laid since the start, removed for one whose frame was
+  // taken out for loading anew
+  laidSize(instance: string): Size | 'removed' | null {
     const root = this.views.get(instance)?.root
     return this.frames?.laidSize(instance) ?? (root === undefined ? null : laidSize(root))
   }
@@ -231,7 +232,7 @@ export class Layers {
     const noted = new Set<string>()
     const laid = new Set<HTMLElement>()
     // One that stands is in no slot until it is back, so its plugin hears no size on the way
-    const stood = windows?.waiting?.() ?? { views: [], veil: 0 }
+    const stood = windows?.waitingSeen?.() ?? { views: [], veil: 0 }
     const standing = new Set(stood.views.map(each => each.instance))
     const items = this.ui.views.all().filter(held => held.spec.kind === 'item' && !held.down)
       .sort((a, b) => this.rankOf(a.owner, a.view) - this.rankOf(b.owner, b.view))
@@ -263,8 +264,8 @@ export class Layers {
       const instance = node.instance as string
       const held = this.ui.views.get(instance)
       if (held === null || shown.has(instance) || standing.has(instance)) continue
-      if (held.down) {
-        const note = this.downNote(instance, held.owner)
+      const note = this.noteFor(instance, held.owner, held.down, windows)
+      if (note !== null) {
         noted.add(instance)
         lay(note, at)
         laid.add(note)
@@ -339,11 +340,11 @@ export class Layers {
       const held = this.ui.views.get(instance)
       if (held === null || held.down) continue
       if (held.spec.frame !== undefined) {
-        if (this.frames?.stand(instance, box, show) === true) framed.add(instance)
+        if (this.frames?.showWaiting(instance, box, show) === true) framed.add(instance)
         continue
       }
       const root = this.views.get(instance)?.root
-      if (root?.parentElement === this.parts.lifted && stand(root, box, show)) laid.add(root)
+      if (root?.parentElement === this.parts.lifted && showWaiting(root, box, show)) laid.add(root)
     }
     if (veil === 0 && this.veil === null) return
     if (this.veil === null) {
@@ -425,15 +426,19 @@ export class Layers {
     return holder
   }
 
-  private downNote(instance: string, owner: string): HTMLElement {
+  private noteFor(instance: string, owner: string, down: boolean, windows: WindowSource | null): HTMLElement | null {
+    // In the grid a frame taken out for loading anew leaves words in its place too, as its window may come from the queue
+    const removed = !down && windows?.waitingSeen !== undefined && this.frames?.laidSize(instance) === 'removed'
+    if (!down && !removed) return null
     let note = this.downs.get(instance)
     if (note === undefined) {
       note = document.createElement('div')
       note.className = 'hetu-down'
-      note.textContent = `${owner} isn't running. Restart it, or switch it on, in the trusted window's Plugins tab`
       this.parts.lifted.append(note)
       this.downs.set(instance, note)
     }
+    const said = removed ? `${owner}'s page loaded itself anew, so it was closed. Restart ${owner} in the trusted window's Plugins tab` : `${owner} isn't running. Restart it, or switch it on, in the trusted window's Plugins tab`
+    if (note.textContent !== said) note.textContent = said
     return note
   }
 

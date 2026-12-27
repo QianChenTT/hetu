@@ -3,7 +3,8 @@ import type { WindowFocus } from './focus.ts'
 import { PageUnder } from './page-under.ts'
 
 // The page under the open queue. Focus goes to the first card, and as the queue closes to where the act that closed it wants it,
-// to its control as a card is dragged out of it, else back to where it was
+// to its control as a card is dragged out of it, else back to where it was. Where no act of the person's closed it, that may be
+// the note, which their next letters would go into, so it rests on hetu's own control
 
 type Parts = {
   focus: WindowFocus
@@ -12,6 +13,8 @@ type Parts = {
   wanted(): boolean
   // Whether a card left the queue in the person's hand
   carries(): boolean
+  // Whether it closed by itself: its last window went or has room again, or the grid gave up
+  byItself(): boolean
 }
 
 export class Queueing {
@@ -31,7 +34,7 @@ export class Queueing {
   drawn(open: boolean): void {
     const { under } = this
     if (open === under.open) return under.keep()
-    const { focus, wanted, carries } = this.parts
+    const { focus, wanted, carries, byItself } = this.parts
     // Focus first, as what turns inert loses it to nothing
     if (open) {
       focus.leave()
@@ -43,10 +46,11 @@ export class Queueing {
     if (open) return
     const active = document.activeElement
     const own = under.hasFocus()
-    if (own && !wanted() && !carries()) return focus.back()
+    const goes = wanted() || carries()
+    if (own && !goes && !byItself()) return focus.back()
     focus.forget()
     // Its control has focus while a window from it is dragged, so the page hears the keys that call the drag off
-    if (own && carries()) return focus.toOwn(null)
+    if (own && (carries() || !goes)) return focus.toOwn(null)
     if (own && active instanceof HTMLElement) active.blur()
   }
 }

@@ -11,6 +11,7 @@ import { act, type Drawing, keepFocus, reaching, reachOf, sheetOf, type Shown } 
 import { ArrangeMap } from './map.tsx'
 import { More } from './more.tsx'
 import { contentFade } from './motion.ts'
+import { movedUnder } from './press.ts'
 import { QueueLayer } from './queue.tsx'
 import { ArrangeButton, Lights, Said } from './said.tsx'
 import type { GridSnapshot, ViewInfo } from './shapes.ts'
@@ -21,18 +22,13 @@ import { fullName, needsOwner, ownerSaid, titleOf } from './words.ts'
 // note is laid over, the strips and the dividers (strips.tsx, dividers.tsx). The layers lay the views, the frames, the editors
 // and the notes' tabs over these boxes, so none of them is drawn here. Every word of a plugin's is text
 
-// A second press on `away` that soon after the last is the same press, as another view's control stands under the pointer by
-// then
-const AWAY_AGAIN_MS = 400
-let awayAt = -Infinity
-
 type Named = { view: Key, title: string, owner: string }
 
 function Away({ view, title, owner, ...shown }: Shown & Named) {
   const press = ({ nativeEvent }: MouseEvent) => {
-    if (!nativeEvent.isTrusted || nativeEvent.timeStamp - awayAt < AWAY_AGAIN_MS) return
-    awayAt = nativeEvent.timeStamp
+    if (!nativeEvent.isTrusted) return
     act(shown, () => shown.grid.putAway(view))
+    movedUnder()
   }
   return <button type="button" className="grid-away" aria-label={`Put ${fullName(owner, title)} away`} title="Put away" onMouseDown={keepFocus} onClick={press}>away</button>
 }

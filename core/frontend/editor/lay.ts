@@ -9,7 +9,7 @@ const inPart = new WeakSet<HTMLElement>()
 // An element of the lifted layer laid over a box of the stage, or hidden. A cut is an inset in pixels, set anew with each
 // placing and moved by no style, since that is the cut press-boxes.ts reads. One faded to nothing takes no press
 export function lay(element: HTMLElement, box: Laid | null): void {
-  unstand(element)
+  endWaiting(element)
   element.hidden = box === null
   if (box === null) return
   element.style.left = `${box.left}px`
@@ -37,9 +37,10 @@ export function laidSize(element: HTMLElement): Size | null {
 }
 
 // An element laid before, shown scaled into a box at the size it was laid at, so what draws in it hears of none. It is inert
-// before it is seen there and gives up focus, so it takes no pointer, key or focus. False for one never laid, which has
-// nothing to show
-export function stand(element: HTMLElement, box: Rect, show: number): boolean {
+// before it is seen there and gives up focus, so it takes no pointer and no key brings focus into it. A frame's own focus() takes
+// focus and the keys after it all the same: main drops those, as nothing let it in, and what stands over the page takes focus
+// back (page-under.ts). False for one never laid, which has nothing to show
+export function showWaiting(element: HTMLElement, box: Rect, show: number): boolean {
   const size = laidSize(element)
   if (size === null) return false
   element.inert = true
@@ -57,7 +58,7 @@ export function stand(element: HTMLElement, box: Rect, show: number): boolean {
   return true
 }
 
-function unstand(element: HTMLElement): void {
+function endWaiting(element: HTMLElement): void {
   if (!standing.delete(element)) return
   element.inert = false
   element.classList.remove('grid-stood')

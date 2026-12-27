@@ -3,7 +3,6 @@ import type { Box, Key } from '../grid/index.ts'
 import { handleQueued } from './carrying.tsx'
 import { act, at, keepFocus, overLines, type Shown } from './drawing.ts'
 import type { QueueItem } from './shapes.ts'
-import { stops } from './tab-order.ts'
 import { fullName } from './words.ts'
 import { type Direction, nextWindow } from './zones.ts'
 
@@ -15,22 +14,19 @@ import { type Direction, nextWindow } from './zones.ts'
 const words = (card: number) => Math.max(0, card * 4 - 3)
 
 // Why nothing of its view shows, '' when it does
-const blankSaid = ({ down, opened }: QueueItem, owner: string) => (down ? `${owner} isn’t running` : opened ? '' : 'not opened yet')
+const blankSaid = ({ down, opened, removed }: QueueItem, owner: string) => (down ? `${owner} isn’t running` : removed ? 'closed, it reloaded itself' : opened ? '' : 'not opened yet')
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 
 const cardOf = (id: Key | undefined) => (id === undefined ? null : document.querySelector<HTMLElement>(`[data-grid-queued="${CSS.escape(id)}"]`))
 
-// Where a key goes from a card: the arrows to the card that way, Home and End to the ends, Tab to the next and round through what is
-// live in the bar. null for a key that goes nowhere
-function keyTarget({ key, shiftKey }: KeyboardEvent, cards: ReadonlyMap<Key, Box>, from: Key): HTMLElement | null {
+// Where a key goes from a card: the arrows to the card that way, Home and End to the ends. null for a key that goes nowhere. Tab
+// goes round by tab-order.ts, from the bar too
+function keyTarget({ key }: KeyboardEvent, cards: ReadonlyMap<Key, Box>, from: Key): HTMLElement | null {
   const direction = ARROWS[key]
   if (direction !== undefined) return cardOf(nextWindow(cards, from, direction) ?? from)
   if (key === 'Home' || key === 'End') return cardOf([...cards.keys()].at(key === 'Home' ? 0 : -1))
-  if (key !== 'Tab') return null
-  const all = stops()
-  const next = all.indexOf(document.activeElement as HTMLElement) + (shiftKey ? -1 : 1)
-  return all.at(next % all.length) ?? null
+  return null
 }
 
 // The card focus is on, whose landing shows again once the pointer leaves another

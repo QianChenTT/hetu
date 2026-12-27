@@ -68,6 +68,8 @@ export type Waiting = {
   down: boolean
   // Whether its view was laid since the start, so there is something of it to show
   opened: boolean
+  // Whether its frame was taken out for loading anew, so nothing of it shows till its plugin opens the view again
+  removed: boolean
   // The body its card is drawn from, px
   shape: { width: number, height: number }
 }
@@ -135,8 +137,8 @@ export type GridOptions = {
   kept(): readonly Key[]
   // A word's width in the head's face, px
   measure: Measure
-  // What an instance's view was last laid at, null when it never was. Absent, none was
-  drawnSize?(instance: string): { width: number, height: number } | null
+  // What an instance's view was last laid at, null when it never was, removed once its frame was taken out. Absent, none was
+  drawnSize?(instance: string): { width: number, height: number } | 'removed' | null
   // The clock windows move by themselves on, absent where they never do
   clock?: Clock
   // Whether focus is on the line's Undo, whose step then stays

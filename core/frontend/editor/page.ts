@@ -636,6 +636,7 @@ export function start(bridge: WindowBridge, startGrid?: StartGrid): void {
   // while main hasn't said whose focus it was, and from a frame that took it late, on the human's last press in it, and in
   // place of a note that isn't on screen, so it never falls to the body
   theFrames.onBack = to => moveFocus('back', () => shortcutViews.takeBack(to) || (to === 'note' ? focusNote() : title.current?.focus()))
+  theFrames.onNavigated = () => theLayers.schedule()
   theFrames.onTheft = url => void link.call('editor.focusTaken', { url })
   // Main told the frame focus is let into, through the preload, so it drops keys headed for any other frame, and where
   // the frames sit, so it tests each press itself

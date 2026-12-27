@@ -69,7 +69,7 @@ export class GridPage {
   sync(views: readonly ViewInfo[], notes: readonly string[], room: Room): void {
     const { room: was, shown } = this
     const resized = room.width > 0 && room.height > 0 && (room.width !== was.width || room.height !== was.height)
-    const told = JSON.stringify([views, notes, this.options.kept()])
+    const told = JSON.stringify([views, notes, this.options.kept(), views.map(each => this.options.drawnSize?.(each.instance) === 'removed')])
     if (!resized && told === this.told) return
     this.told = told
     // What a title says places nothing
