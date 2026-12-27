@@ -646,6 +646,24 @@ describe('focus a frame took from a view its shortcut opened', () => {
     expect(focus.back()).toBe(false)
   })
 
+  it('goes to the title and not the note after a wait that ended with a press on nothing, though the human was back in an input nobody saw', () => {
+    for (const hidden of [false, true]) {
+      const { page, title, body, input, focus } = taken()
+      focus.toTitle(true)
+      if (hidden) {
+        Object.assign(page, { visible: false, active: input })
+        focus.focusMoved()
+        // Tab went there, which is the human's to do, as it is with no wait
+        expect(page.active).toBe(input)
+      }
+      focus.pressed(real(body))
+      page.active = body
+      focus.settle()
+      page.active = element('iframe')
+      expect([focus.back(), page.active === title]).toEqual([true, true])
+    }
+  })
+
   it('stays where the human moved it during that wait, with no input drawn yet or drawn since', () => {
     const { page, note, input, focus } = made()
     focus.open('v1', 'query')
