@@ -115,8 +115,9 @@ export class Requests {
   private readonly host: RequestHost
   // The id of the request first in line, which the trusted window draws
   private firstId: string | null = null
-  // The request whose confirmed change is being applied, one at a time in the change queue. It may still leave the list
-  // meanwhile, as hetu stops, with no record of that: security.applied or security.failed says how it ended
+  // The request whose confirmed change is being applied, one at a time in the change queue. It may leave the list
+  // meanwhile, as hetu stops or as a class notice's own apply answers it, with no record of that: security.applied or
+  // security.failed says how it ended
   private applying: Held | null = null
 
   constructor(host: RequestHost) {
@@ -272,19 +273,22 @@ export class Requests {
       if (confirmed !== 'ok') throw { code: confirmed }
       const fields = { ...fieldsOf(one.change, one.key), window: 'trusted' }
       if (await this.host.fingerprint(one.change) !== await one.fingerprint) {
-        this.drop(id)
-        void this.host.record('security.stale', fields)
+        // One that left the list while the state was read has its record already
+        if (this.held.get(id) === one) {
+          this.drop(id)
+          void this.host.record('security.stale', fields)
+        }
         throw { code: 'stale' }
       }
       // Looked up again once the record landed: a request withdrawn or lapsed while it landed applies nothing
-      const still = () => {
+      const takeUp = () => {
         this.lapse()
         if (this.held.get(id) !== one) return false
         this.applying = one
         return true
       }
       try {
-        await this.landThenApply(one.change, { ...fields, by: 'confirm' }, still)
+        await this.landThenApply(one.change, { ...fields, by: 'confirm' }, takeUp)
       } finally {
         this.applying = null
       }
@@ -356,8 +360,8 @@ export class Requests {
   // applies nothing, and a write that fails applies nothing either. Turning recording off is the one exception: it
   // writes what waits first and counts what still does in its own record, which is then the last one written,
   // and it applies even when that record is lost, since the log it switches off is what can't write. The drain and the
-  // record share the one wait. still says whether the request is still held once its record landed, for a Confirm
-  private async landThenApply(change: Change, fields: Record<string, Field>, still: () => boolean = () => true): Promise<void> {
+  // record share the one wait. takeUp says whether a Confirm's request is still held once its record landed, and marks it
+  private async landThenApply(change: Change, fields: Record<string, Field>, takeUp: () => boolean = () => true): Promise<void> {
     const stopping = change.kind === 'plugin.off' && change.plugin === 'recording'
     const whole = this.host.recordMs ?? CONFIRM_RECORD_MS
     const wait = stopping ? whole / 2 : whole
@@ -372,7 +376,7 @@ export class Requests {
       clearTimeout(timer)
     }
     if (landing === 'lost' && !stopping) throw { code: 'failed' }
-    if (!still()) {
+    if (!takeUp()) {
       if (stopping) this.host.recording.resume()
       throw { code: 'not-found' }
     }
