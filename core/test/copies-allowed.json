@@ -523,10 +523,10 @@
         "core/sdk/editor.ts",
         "core/sdk/editor.ts"
       ],
-      "hash": "a74495ebad981f36",
+      "hash": "5147ef4e8667c4e7",
       "at": [
-        "core/sdk/editor.ts:25-32",
-        "core/sdk/editor.ts:136-136"
+        "core/sdk/editor.ts:26-33",
+        "core/sdk/editor.ts:137-137"
       ],
       "judged": "The type states the signature the class implements, which is the shape of the language"
     },
