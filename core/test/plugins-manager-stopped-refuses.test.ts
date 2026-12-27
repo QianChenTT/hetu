@@ -197,6 +197,41 @@ describe('a request raised once the log has failed is never held (EP-29.17)', ()
   })
 })
 
+// Its change began to write before hetu stopped, so it goes through. The stop still takes it off the list
+describe('a confirmed change being applied as the log fails ends once in the log (EP-29.25)', () => {
+  it.each([
+    ['applied', null, null], ['failed', new Error('disk full'), 'failed'],
+  ] as const)('as security.%s, with no security.withdrawn beside it', async (end, broken, answer) => {
+    let confirming: Promise<string | null> = Promise.resolve(null)
+    const { pluginsManager, link } = await logFailed({ meanwhile: async (made, raised) => {
+      const write = made.store.writeSwitches.bind(made.store)
+      const writes = new Promise<void>(writing => {
+        vi.spyOn(made.store, 'writeSwitches').mockImplementationOnce(async switches => {
+          writing()
+          await until(() => made.pluginsManager.stopped() !== null)
+          if (broken !== null) throw broken
+          return write(switches)
+        })
+      })
+      confirming = code(made.pluginsManager.confirm(raised, {}))
+      await writes
+    } })
+    expect(await confirming).toBe(answer)
+    expect(pluginsManager.pending()).toEqual([])
+    const ends = ['security.applied', 'security.failed', 'security.withdrawn'].filter(event => link.events(event).length > 0)
+    expect(ends).toEqual([`security.${end}`])
+  })
+
+  it('is withdrawn with its record when its apply was put off and it was held again', async () => {
+    const { link } = await logFailed({ meanwhile: async (made, raised) => {
+      vi.spyOn(made.store, 'writeSwitches').mockRejectedValueOnce({ code: 'unavailable' })
+      expect(await code(made.pluginsManager.confirm(raised, {}))).toBe('unavailable')
+      expect(made.pluginsManager.pending().map(one => one.id)).toEqual([raised])
+    } })
+    expect(link.events('security.withdrawn')).toMatchObject([{ kind: 'skipVerification', window: 'editor' }])
+  })
+})
+
 describe('a change asked for in the other states', () => {
   it('is taken as before while hetu runs and for a control that failed at start', async () => {
     const running = await harness(plugins())
