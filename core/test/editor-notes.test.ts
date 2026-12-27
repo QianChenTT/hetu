@@ -4282,6 +4282,8 @@ describe('a save refused after a Reload took the file\'s text', () => {
 
 // EP-19.64: a read made before hetu's own save reached the file holds older text, however the two are answered
 describe('a Reload that crosses a save of hetu\'s own', () => {
+  const settled = hashesSettled()
+
   // 'one' typed. disk lets the oldest write waiting reach the file and answer it, and reads answer in their own time
   async function crossing() {
     const window = started()
@@ -4308,13 +4310,13 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     }
     const next = async (kind: keyof typeof queue) => {
       queue[kind].shift()!()
-      await flush()
+      await settled()
     }
     // Everything still held let go, in turn, with what that brings
     const rest = async () => {
       for (let n = 0; n < 20; n++) {
         for (const kind of ['writes', 'answers', 'reads'] as const) while (queue[kind].length > 0) await next(kind)
-        await flush()
+        await settled()
       }
     }
     return { ...window, instance, type, queue, next, rest }
@@ -4331,9 +4333,9 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, instance, next, rest } = made
     const saves = [notes.save(instance), notes.save(instance)]
-    await flush()
+    await settled()
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('reads')
     expect(made.views.texts.get(instance)).toBe('one')
     // It asks for nothing more until the save is answered
@@ -4348,14 +4350,14 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, instance, queue, next, rest } = made
     const saved = notes.save(instance)
-    await flush()
+    await settled()
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('writes')
     queue.answers.shift()!()
     for (let n = 0; n < steps; n++) await Promise.resolve()
     queue.reads.shift()!()
-    await flush()
+    await settled()
     await rest()
     await reloaded
     expect(await saved).toBe('saved')
@@ -4366,14 +4368,14 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, instance, queue, next, rest } = made
     const saves = [notes.save(instance), notes.save(instance)]
-    await flush()
+    await settled()
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('writes')
     queue.reads.shift()!()
     for (let n = 0; n < steps; n++) await Promise.resolve()
     queue.answers.shift()!()
-    await flush()
+    await settled()
     await rest()
     await reloaded
     await Promise.all(saves)
@@ -4384,10 +4386,10 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, views, instance, saveOutside, next, rest } = made
     const saved = notes.save(instance)
-    await flush()
+    await settled()
     saveOutside('a.md', 'theirs')
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     await next('reads')
     await reloaded
     expect(views.texts.get(instance)).toBe('theirs')
@@ -4401,7 +4403,7 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const { notes, core, views, space, instance, type, saveOutside, next, rest } = made
     saveOutside('a.md', 'theirs')
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     // One draft write under way and one more waiting behind it as the Reload takes the text
     const set = core.answers['storage.set']!
     const gate = Promise.withResolvers<void>()
@@ -4410,12 +4412,12 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
       return set(args, sent)
     }
     const kept = [notes.keepAll(), notes.keepAll()]
-    await flush()
+    await settled()
     await next('reads')
     expect(views.texts.get(instance)).toBe('theirs')
     type('theirs and more')
     gate.resolve()
-    await flush()
+    await settled()
     await rest()
     await Promise.all([reloaded, ...kept])
     await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS)
@@ -4430,12 +4432,12 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     files.set('b.md', files.get('a.md')!)
     files.set('a.md', { text: 'another note', version: 'v-another note' })
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     const read = made.queue.reads.shift()!
     core.event('luoshu.changed', 'b.md', { from: 'a.md' })
-    await flush()
+    await settled()
     read()
-    await flush()
+    await settled()
     await rest()
     await reloaded
     expect(notes.opened.get(instance)).toMatchObject({ path: 'b.md', dirty: false, version: 'v-note a' })
@@ -4447,11 +4449,11 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const { notes, core, files, store, instance, rest } = made
     files.delete('a.md')
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     core.event('luoshu.outside', 'a.md')
-    await flush()
+    await settled()
     made.queue.reads.pop()!()
-    await flush()
+    await settled()
     expect(store.snapshot().notices.get(instance)).toMatchObject({ kind: 'gone', kept: true })
     await rest()
     await reloaded
@@ -4462,13 +4464,13 @@ describe('a Reload that crosses a save of hetu\'s own', () => {
     const made = await crossing()
     const { notes, core, files, views, instance, rest } = made
     const reloaded = notes.reload(instance)
-    await flush()
+    await settled()
     files.delete('a.md')
     core.event('luoshu.outside', 'a.md')
-    await flush()
+    await settled()
     // The newest read says the note is gone, then the Reload's older one answers
     made.queue.reads.pop()!()
-    await flush()
+    await settled()
     expect(notes.opened.get(instance)).toMatchObject({ gone: true })
     await rest()
     await reloaded
