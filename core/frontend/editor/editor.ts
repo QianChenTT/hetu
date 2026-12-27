@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, undo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, insertBlankLine, isolateHistory, redo, undo } from '@codemirror/commands'
 import {
   Annotation, type ChangeSet, EditorState, type Extension, MapMode, Prec, RangeSet, StateEffect, StateField, type Text, Transaction, type TransactionSpec,
 } from '@codemirror/state'
@@ -10,6 +10,7 @@ import { hiddenRules, hiddenText, placeCaret, selectAll } from './hidden-rules.t
 import { bareLine, drawnOf, hiddenRuns, runsDrawn } from './hidden-text.ts'
 import type { Rect } from './drag.ts'
 import { lay } from './lay.ts'
+import { lineBelow } from './line-below.ts'
 import { carryFrontmatter, markdownLinkAt, markdownSupport, PARSE_MS } from './markdown.ts'
 import { type MarkSet, MarkTurns, type NextFrame } from './mark-turns.ts'
 import { buried, drawMarks, hullsOf } from './marks.ts'
@@ -259,9 +260,12 @@ export function linkClickAt(state: EditorState, pos: number): { hit: LinkHit | '
 }
 
 // CodeMirror's own keys, less Mod-i, which selects the syntax node around the cursor and would keep italic's key from
-// reaching a plugin's binding. Tab indents inside the note, and Escape then Tab leaves it for the next part, which
-// CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG 2.1.2)
-export const editorKeys: readonly KeyBinding[] = [...defaultKeymap.filter(binding => binding.key !== 'Mod-i'), ...historyKeymap, indentWithTab]
+// reaching a plugin's binding, and with Mod+Enter mended by line-below.ts. Tab indents inside the note, and Escape then Tab
+// leaves it for the next part, which CodeMirror holds for 2 seconds after Escape (its documented way out of a Tab trap, WCAG
+// 2.1.2)
+export const editorKeys: readonly KeyBinding[] = [
+  ...defaultKeymap.filter(binding => binding.key !== 'Mod-i').map(binding => (binding.run === insertBlankLine ? { ...binding, run: lineBelow } : binding)), ...historyKeymap, indentWithTab,
+]
 
 // What the Edit menu's items do in a note, each by the function its key calls
 const EDITS = { undo, redo, selectAll }
