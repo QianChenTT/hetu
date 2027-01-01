@@ -12,6 +12,7 @@
     "./hetu.css": "./hetu.css"
   },
   "dependencies": {
+    "@ariakit/react": "^0.4.45",
     "@lezer/common": "^1.5.7",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
