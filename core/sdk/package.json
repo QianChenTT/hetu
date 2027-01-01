@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@lezer/common": "^1.5.7",
+    "@types/react": "^19.3.4",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "esbuild": "^0.28.2",
