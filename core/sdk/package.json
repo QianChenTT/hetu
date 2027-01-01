@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@lezer/common": "^1.5.7",
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "esbuild": "^0.28.2",
     "vitest": "^5.1.1"
